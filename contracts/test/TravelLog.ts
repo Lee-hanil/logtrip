@@ -392,4 +392,142 @@ describe("TravelLog", async function () {
       user2.account.address.toLowerCase()
     );
   });
+
+  it("이벤트 검증: locationId 및 user indexed 필터링으로 피드 조회", async function () {
+    const { travelLog, chainId } = await deployFixture();
+
+    const locationA = 501n;
+    const locationB = 502n;
+    const currentBlock = await publicClient.getBlock();
+    const deadline = currentBlock.timestamp + 3600n;
+
+    const user1TravelLog = await viem.getContractAt(
+      "TravelLog",
+      travelLog.address,
+      { client: { wallet: user1 } }
+    );
+    const user2TravelLog = await viem.getContractAt(
+      "TravelLog",
+      travelLog.address,
+      { client: { wallet: user2 } }
+    );
+
+    // 1. user1 -> locationA 기록
+    const sig1 = await createSignature({
+      signerWallet: backendSigner,
+      userAddress: user1.account.address,
+      locationId: locationA,
+      nonce: 101n,
+      deadline,
+      chainId,
+      contractAddress: travelLog.address,
+    });
+    const tx1 = await user1TravelLog.write.recordVisit([
+      locationA,
+      "ipfs://locA-user1",
+      "user1의 locationA 방문",
+      101n,
+      deadline,
+      sig1,
+    ]);
+    await publicClient.waitForTransactionReceipt({ hash: tx1 });
+
+    // 2. user2 -> locationA 기록
+    const sig2 = await createSignature({
+      signerWallet: backendSigner,
+      userAddress: user2.account.address,
+      locationId: locationA,
+      nonce: 102n,
+      deadline,
+      chainId,
+      contractAddress: travelLog.address,
+    });
+    const tx2 = await user2TravelLog.write.recordVisit([
+      locationA,
+      "ipfs://locA-user2",
+      "user2의 locationA 방문",
+      102n,
+      deadline,
+      sig2,
+    ]);
+    await publicClient.waitForTransactionReceipt({ hash: tx2 });
+
+    // 3. user1 -> locationB 기록
+    const sig3 = await createSignature({
+      signerWallet: backendSigner,
+      userAddress: user1.account.address,
+      locationId: locationB,
+      nonce: 103n,
+      deadline,
+      chainId,
+      contractAddress: travelLog.address,
+    });
+    const tx3 = await user1TravelLog.write.recordVisit([
+      locationB,
+      "ipfs://locB-user1",
+      "user1의 locationB 방문",
+      103n,
+      deadline,
+      sig3,
+    ]);
+    await publicClient.waitForTransactionReceipt({ hash: tx3 });
+
+    // [검증 1] locationId = locationA (피드 필터링): user1, user2 이벤트 2건 조회
+    const feedEventsLocA = await publicClient.getContractEvents({
+      address: travelLog.address,
+      abi: travelLog.abi,
+      eventName: "VisitRecorded",
+      args: {
+        locationId: locationA,
+      },
+      fromBlock: 0n,
+    });
+    assert.equal(feedEventsLocA.length, 2);
+    assert.equal(feedEventsLocA[0].args.locationId, locationA);
+    assert.equal(feedEventsLocA[0].args.user?.toLowerCase(), user1.account.address.toLowerCase());
+    assert.equal(feedEventsLocA[0].args.memo, "user1의 locationA 방문");
+    assert.equal(feedEventsLocA[1].args.locationId, locationA);
+    assert.equal(feedEventsLocA[1].args.user?.toLowerCase(), user2.account.address.toLowerCase());
+    assert.equal(feedEventsLocA[1].args.memo, "user2의 locationA 방문");
+
+    // [검증 2] locationId = locationB 필터링: 1건만 조회
+    const feedEventsLocB = await publicClient.getContractEvents({
+      address: travelLog.address,
+      abi: travelLog.abi,
+      eventName: "VisitRecorded",
+      args: {
+        locationId: locationB,
+      },
+      fromBlock: 0n,
+    });
+    assert.equal(feedEventsLocB.length, 1);
+    assert.equal(feedEventsLocB[0].args.locationId, locationB);
+    assert.equal(feedEventsLocB[0].args.user?.toLowerCase(), user1.account.address.toLowerCase());
+
+    // [검증 3] user = user1 필터링: user1이 남긴 2개 장소의 이벤트 조회
+    const user1Events = await publicClient.getContractEvents({
+      address: travelLog.address,
+      abi: travelLog.abi,
+      eventName: "VisitRecorded",
+      args: {
+        user: user1.account.address,
+      },
+      fromBlock: 0n,
+    });
+    assert.equal(user1Events.length, 2);
+
+    // [검증 4] user = user2 AND locationId = locationA 복합 필터링: 1건 조회
+    const specificEvent = await publicClient.getContractEvents({
+      address: travelLog.address,
+      abi: travelLog.abi,
+      eventName: "VisitRecorded",
+      args: {
+        user: user2.account.address,
+        locationId: locationA,
+      },
+      fromBlock: 0n,
+    });
+    assert.equal(specificEvent.length, 1);
+    assert.equal(specificEvent[0].args.memo, "user2의 locationA 방문");
+  });
 });
