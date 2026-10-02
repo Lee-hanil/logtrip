@@ -3,31 +3,132 @@
 @tailwind utilities;
 
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --cover-navy: #0F1E3C;
+  --foil-gold: #C9A24B;
+  --paper: #E3EAE6;
+  --guilloche: #9DB8B0;
+  --ink-violet: #5B3FA8;
+  --ink-red: #C23A2B;
+  --ink-teal: #1F7A7A;
+  --ink-black: #1B1B1F;
+
+  --background: #E3EAE6;
+  --foreground: #1B1B1F;
 }
 
 body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: var(--ink-black);
+  background-color: var(--paper);
   min-height: 100vh;
 }
 
-/* 종이 질감 배경 효과 */
-.bg-passport-paper {
-  background-color: #fbf9f4;
-  background-image: radial-gradient(#d6c3a5 0.75px, transparent 0.75px);
-  background-size: 16px 16px;
+/* 색상 및 폰트 유틸리티 보장 */
+.bg-cover-navy { background-color: #0F1E3C; }
+.text-cover-navy { color: #0F1E3C; }
+.border-cover-navy { border-color: #0F1E3C; }
+
+.bg-foil-gold { background-color: #C9A24B; }
+.text-foil-gold { color: #C9A24B; }
+.border-foil-gold { border-color: #C9A24B; }
+
+.bg-paper { background-color: #E3EAE6; }
+.text-paper { color: #E3EAE6; }
+.border-paper { border-color: #E3EAE6; }
+
+.bg-guilloche { background-color: #9DB8B0; }
+.text-guilloche { color: #9DB8B0; }
+.border-guilloche { border-color: #9DB8B0; }
+
+.bg-ink-violet { background-color: #5B3FA8; }
+.text-ink-violet { color: #5B3FA8; }
+.bg-ink-red { background-color: #C23A2B; }
+.text-ink-red { color: #C23A2B; }
+.border-ink-red { border-color: #C23A2B; }
+.bg-ink-teal { background-color: #1F7A7A; }
+.text-ink-teal { color: #1F7A7A; }
+.border-ink-teal { border-color: #1F7A7A; }
+.bg-ink-black { background-color: #1B1B1F; }
+.text-ink-black { color: #1B1B1F; }
+
+.font-display { font-family: var(--font-display), sans-serif; }
+.font-mono { font-family: var(--font-mono), monospace; }
+
+/* 여권 내지 위조 방지 세선 패턴 */
+.passport-guilloche-sheet {
+  background-color: #E3EAE6;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 23px,
+      rgba(157, 184, 176, 0.28) 23px,
+      rgba(157, 184, 176, 0.28) 24px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      transparent,
+      transparent 23px,
+      rgba(157, 184, 176, 0.16) 23px,
+      rgba(157, 184, 176, 0.16) 24px
+    );
 }
 
-/* 스탬프 도장 스타일 */
-.stamp-badge {
-  border: 3px double #b91c1c;
-  color: #b91c1c;
-  border-radius: 9999px;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  transform: rotate(-8deg);
-  box-shadow: 0 0 0 2px rgba(185, 28, 28, 0.2);
+/* 모션 1: /passport 진입 시 표지가 열리는 효과 (1회) */
+@keyframes passportCoverOpen {
+  0% {
+    transform: perspective(1200px) rotateY(0deg);
+    opacity: 1;
+  }
+  75% {
+    transform: perspective(1200px) rotateY(-105deg);
+    opacity: 1;
+  }
+  100% {
+    transform: perspective(1200px) rotateY(-115deg);
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+.animate-cover-open {
+  transform-origin: left center;
+  animation: passportCoverOpen 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 모션 2: 체크인 확정 시 도장이 120% -> 100%로 0.25초 안에 찍히고 살짝 흔들린 뒤 멈추는 효과 */
+@keyframes stampSlam {
+  0% {
+    transform: scale(1.2) translate(0px, -6px) rotate(var(--stamp-rot, -6deg));
+    opacity: 0.2;
+  }
+  65% {
+    transform: scale(1.0) translate(-2px, 1.5px) rotate(calc(var(--stamp-rot, -6deg) - 1.5deg));
+    opacity: 0.96;
+  }
+  82% {
+    transform: scale(1.01) translate(1.5px, -1px) rotate(calc(var(--stamp-rot, -6deg) + 1deg));
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.0) translate(0px, 0px) rotate(var(--stamp-rot, -6deg));
+    opacity: 0.85;
+  }
+}
+
+.animate-stamp-slam {
+  animation: stampSlam 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* prefers-reduced-motion 설정 시 모션 없이 결과만 즉시 표시 */
+@media (prefers-reduced-motion: reduce) {
+  .animate-cover-open {
+    animation: none !important;
+    opacity: 0 !important;
+    visibility: hidden !important;
+  }
+  .animate-stamp-slam {
+    animation: none !important;
+    opacity: 0.85 !important;
+    transform: scale(1) rotate(var(--stamp-rot, -6deg)) !important;
+  }
 }

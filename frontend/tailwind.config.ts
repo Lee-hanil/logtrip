@@ -9,6 +9,15 @@ export default {
   theme: {
     extend: {
       colors: {
+        "cover-navy": "#0F1E3C",
+        "foil-gold": "#C9A24B",
+        paper: "#E3EAE6",
+        guilloche: "#9DB8B0",
+        "ink-violet": "#5B3FA8",
+        "ink-red": "#C23A2B",
+        "ink-teal": "#1F7A7A",
+        "ink-black": "#1B1B1F",
+        // 타 페이지 호환용 유지 토큰
         background: "var(--background)",
         foreground: "var(--foreground)",
         ocean: {
@@ -27,6 +36,18 @@ export default {
           300: "#d6c3a5",
           800: "#63533b",
         },
+      },
+      fontFamily: {
+        display: ["var(--font-display)", "sans-serif"],
+        sans: [
+          "Pretendard Variable",
+          "Pretendard",
+          "var(--font-sans-kr)",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "sans-serif",
+        ],
+        mono: ["var(--font-mono)", "monospace"],
       },
     },
   },
