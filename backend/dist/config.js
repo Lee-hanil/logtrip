@@ -1,0 +1,43 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+// backend/.env 또는 루트 .env 로드
+const backendEnvPath = path.resolve(__dirname, "../../.env");
+const localEnvPath = path.resolve(__dirname, "../.env");
+if (fs.existsSync(localEnvPath)) {
+    dotenv.config({ path: localEnvPath });
+}
+else if (fs.existsSync(backendEnvPath)) {
+    dotenv.config({ path: backendEnvPath });
+}
+else {
+    dotenv.config();
+}
+// shared/TravelLog.json 로드
+const sharedJsonPath = path.resolve(__dirname, "../../../shared/TravelLog.json");
+let defaultContractAddress = "0x5cc7312f0a38422A93240D35f31b200066b92771";
+let defaultChainId = 11155111;
+if (fs.existsSync(sharedJsonPath)) {
+    try {
+        const sharedData = JSON.parse(fs.readFileSync(sharedJsonPath, "utf-8"));
+        if (sharedData.address && sharedData.address !== "NOT_DEPLOYED") {
+            defaultContractAddress = sharedData.address;
+        }
+        if (sharedData.chainId) {
+            defaultChainId = Number(sharedData.chainId);
+        }
+    }
+    catch (err) {
+        console.warn("[config] shared/TravelLog.json 읽기 실패, 기본값 사용");
+    }
+}
+export const config = {
+    port: Number(process.env.PORT) || 4000,
+    corsOrigin: process.env.CORS_ORIGIN || "http://localhost:3000",
+    signerPrivateKey: (process.env.SIGNER_PRIVATE_KEY || ""),
+    contractAddress: (process.env.CONTRACT_ADDRESS || defaultContractAddress),
+    chainId: Number(process.env.CHAIN_ID) || defaultChainId,
+};
