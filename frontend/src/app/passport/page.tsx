@@ -10,6 +10,7 @@ import { PastedPhoto } from "@/components/PastedPhoto";
 import { LocationsStatus } from "@/components/LocationsStatus";
 import { useLocations } from "@/hooks/useLocations";
 import { getPhotoUrl } from "@/utils/ipfs";
+import { getLocationName } from "@/utils/locationName";
 
 const MASTER_TARGET = 3;
 
@@ -279,7 +280,7 @@ export default function PassportPage() {
                   <div className="space-y-4 flex-1">
                     <div>
                       <h1 className="font-display text-2xl sm:text-3xl tracking-tight text-ink-black">
-                        강릉 출입국 및 방문 여권
+                        방문 여권
                       </h1>
                       <p className="text-xs text-ink-black/75 mt-1 max-w-[40ch]">
                         현장 위치 확인을 거친 방문 기록이 비자 페이지에 날인됩니다.
@@ -333,14 +334,14 @@ export default function PassportPage() {
                           />
                           <div className="flex items-baseline justify-between">
                             <span className="font-display text-base text-foil-gold tracking-tight">
-                              강릉 마스터 사증
+                              마스터 사증
                             </span>
                             <span className="font-mono text-[10px] text-foil-gold">
                               {uniqueSpotCount}곳 달성
                             </span>
                           </div>
                           <p className="text-[11px] text-paper/85 mt-1 leading-snug">
-                            서로 다른 강릉 명소 3곳 이상 방문이 확인되었습니다.
+                            서로 다른 명소 3곳 이상 방문이 확인되었습니다.
                           </p>
                         </div>
                       ) : (
@@ -431,7 +432,7 @@ export default function PassportPage() {
                   {orderedVisits.map((visit, idx) => {
                     const spotId = Number(visit.locationId);
                     const loc = locationMap.get(spotId);
-                    const locationName = loc?.name || `강릉 명소 ${spotId}`;
+                    const locationName = getLocationName(loc?.name, spotId);
                     const koreanDate = formatKoreanDate(visit.timestamp);
 
                     // 시드 기반으로 비자 페이지 안에서의 도장 배치 위치를 결정론적으로 변화

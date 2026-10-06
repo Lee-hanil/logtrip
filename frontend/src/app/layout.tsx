@@ -21,8 +21,8 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "LogTrip | 강릉 출입국 및 여행 여권",
-  description: "GPS 위치 확인 기반 강릉 방문 기록과 사증 도장장",
+  title: "LogTrip | 전국 여행 여권",
+  description: "GPS로 확인한 전국 명소 방문 기록과 도장",
 };
 
 export default function RootLayout({
@@ -45,10 +45,10 @@ export default function RootLayout({
           crossOrigin="anonymous"
           href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
         />
-        {/* Kakao Map JavaScript SDK (autoload=false) */}
+        {/* Kakao Map JavaScript SDK (autoload=false, 마커 클러스터러 포함) */}
         {kakaoAppKey && (
           <Script
-            src={`//dapi.kakao.com/v2/maps/sdk.js?appkey=${kakaoAppKey}&autoload=false`}
+            src={`//dapi.kakao.com/v2/maps/sdk.js?appkey=${kakaoAppKey}&autoload=false&libraries=clusterer`}
             strategy="beforeInteractive"
           />
         )}

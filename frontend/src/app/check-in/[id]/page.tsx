@@ -23,6 +23,7 @@ import { PassportStamp } from "@/components/PassportStamp";
 import { PastedPhoto } from "@/components/PastedPhoto";
 import { LocationsStatus } from "@/components/LocationsStatus";
 import { useLocations } from "@/hooks/useLocations";
+import { getLocationName } from "@/utils/locationName";
 import { MAX_PHOTO_BYTES, isAcceptedPhotoType, resizePhotoToJpeg } from "@/utils/image";
 
 // 도장 찍기 진행 단계: 사진 업로드 -> 서명 받기 -> 지갑 승인 -> 블록 확정
@@ -450,7 +451,9 @@ export default function CheckInPage() {
   if (!location) {
     return (
       <div className="max-w-[390px] mx-auto w-full px-4 py-12 text-center space-y-4">
-        <p className="text-sm text-ink-black">해당 명소를 찾을 수 없어요.</p>
+        <p className="text-sm text-ink-black">
+          {getLocationName(null, locationId)}예요. 지도에서 명소를 다시 고르세요.
+        </p>
         <Link
           href="/"
           className="inline-block px-4 py-2 bg-cover-navy text-paper text-xs font-semibold rounded-[2px]"

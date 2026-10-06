@@ -9,6 +9,14 @@ export interface LocationItem {
   region?: string;
 }
 
+// GET /regions 응답 (backend/data/regions.json + 명소 수)
+export interface Region {
+  name: string;
+  center: { lat: number; lng: number };
+  level: number;
+  locationCount: number;
+}
+
 export interface Visit {
   locationId: bigint;
   photoIPFS: string;

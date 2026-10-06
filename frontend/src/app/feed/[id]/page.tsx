@@ -16,6 +16,7 @@ import { PastedPhoto } from "@/components/PastedPhoto";
 import { LocationsStatus } from "@/components/LocationsStatus";
 import { useLocations } from "@/hooks/useLocations";
 import { getPhotoUrl } from "@/utils/ipfs";
+import { getLocationName } from "@/utils/locationName";
 
 export interface FeedVisitItem {
   id: string;
@@ -259,7 +260,7 @@ export default function LocationFeedPage() {
   const { items, isLoading, errorMessage, scanProgress, retry } =
     useLocationFeedLogs(locationId);
 
-  const locationName = location?.name || `강릉 명소 ${locationId}`;
+  const locationName = getLocationName(location?.name, locationId);
   const isVisitedUser = Boolean(isConnected && hasVisited);
 
   return (

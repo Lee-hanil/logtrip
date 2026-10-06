@@ -7,6 +7,7 @@ import { type Partner, type Visit } from "@/types";
 import { TRAVEL_LOG_ADDRESS, TRAVEL_LOG_ABI } from "@/config/contract";
 import { PassportStamp } from "@/components/PassportStamp";
 import { fetchPartners, latestVisitByLocation } from "@/utils/benefits";
+import { getLocationName } from "@/utils/locationName";
 
 export default function BenefitsPage() {
   const { address, isConnected } = useAccount();
@@ -77,7 +78,7 @@ export default function BenefitsPage() {
             {partners.map((partner) => {
               const timestamp = visitedAt.get(partner.locationId);
               const isVerified = timestamp !== undefined;
-              const locationName = partner.locationName ?? `명소 ${partner.locationId}`;
+              const locationName = getLocationName(partner.locationName, partner.locationId);
 
               return (
                 <li
