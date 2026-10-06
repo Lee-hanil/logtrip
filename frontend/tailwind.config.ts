@@ -42,7 +42,6 @@ export default {
         sans: [
           "Pretendard Variable",
           "Pretendard",
-          "var(--font-sans-kr)",
           "-apple-system",
           "BlinkMacSystemFont",
           "sans-serif",

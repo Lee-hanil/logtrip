@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Black_Han_Sans, IBM_Plex_Mono, Noto_Sans_KR } from "next/font/google";
+import { Black_Han_Sans, IBM_Plex_Mono } from "next/font/google";
 import Script from "next/script";
 // @ts-ignore - allow side-effect CSS import in TypeScript 5.7+
 import "./globals.css";
@@ -20,13 +20,6 @@ const ibmPlexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
-const notoSansKr = Noto_Sans_KR({
-  weight: ["400", "500", "700"],
-  subsets: ["latin"],
-  variable: "--font-sans-kr",
-  display: "swap",
-});
-
 export const metadata: Metadata = {
   title: "LogTrip | 강릉 출입국 및 여행 여권",
   description: "GPS 위치 확인 기반 강릉 방문 기록과 사증 도장장",
@@ -42,7 +35,7 @@ export default function RootLayout({
   return (
     <html
       lang="ko"
-      className={`${blackHanSans.variable} ${ibmPlexMono.variable} ${notoSansKr.variable}`}
+      className={`${blackHanSans.variable} ${ibmPlexMono.variable}`}
     >
       <head>
         {/* Pretendard 본문 폰트 */}

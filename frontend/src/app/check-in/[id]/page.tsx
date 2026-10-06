@@ -272,6 +272,12 @@ export default function CheckInPage() {
     );
   };
 
+  const disableMock = () => {
+    // 지도에서 넘어온 ?mockLat=&mockLng= 를 지워 새로고침해도 다시 켜지지 않게 함
+    window.history.replaceState(null, "", window.location.pathname);
+    requestRealGps();
+  };
+
   const enableMockAtCurrentLocation = () => {
     if (!location) return;
     const mockCoords = { lat: location.lat, lng: location.lng };
@@ -357,8 +363,9 @@ export default function CheckInPage() {
 
       if (!response.ok) {
         if (response.status === 403) {
+          const allowedRadius = data.allowedRadiusMeter ?? location.radiusMeter;
           throw new Error(
-            "명소에서 100m 넘게 떨어져 있어요. 더 가까이 가서 다시 시도하세요."
+            `명소에서 ${allowedRadius}m 넘게 떨어져 있어요. 더 가까이 가서 다시 시도하세요.`
           );
         }
         throw new Error(data.error || "위치 확인에 실패했어요. 다시 시도하세요.");
@@ -577,14 +584,15 @@ export default function CheckInPage() {
               </button>
               <button
                 type="button"
-                onClick={enableMockAtCurrentLocation}
+                onClick={isMockMode ? disableMock : enableMockAtCurrentLocation}
+                aria-pressed={isMockMode}
                 className={`px-2 py-1 border text-[11px] font-mono rounded-[2px] ${
                   isMockMode
                     ? "bg-cover-navy text-foil-gold border-cover-navy"
                     : "bg-paper text-ink-black border-guilloche"
                 }`}
               >
-                {isMockMode ? "모의 위치 켜짐" : "모의 위치 켜기"}
+                {isMockMode ? "모의 위치 켜짐" : "모의 위치 꺼짐"}
               </button>
             </div>
           </div>
@@ -613,7 +621,7 @@ export default function CheckInPage() {
                 }`}
               >
                 {distanceMeters !== null
-                  ? `${distanceMeters}m (허용 100m)`
+                  ? `${distanceMeters}m (허용 ${location.radiusMeter}m)`
                   : "계산 중"}
               </span>
             </div>

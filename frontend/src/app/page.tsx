@@ -88,6 +88,38 @@ function projectToPassportMap(lat: number, lng: number): { x: number; y: number 
   };
 }
 
+const MOCK_COORDS_KEY = "logtrip_mock_coords";
+
+type Coords = { lat: number; lng: number };
+
+function readSavedMockCoords(): (Coords & { locationId?: number }) | null {
+  try {
+    const saved = localStorage.getItem(MOCK_COORDS_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved);
+    if (typeof parsed.lat === "number" && typeof parsed.lng === "number") {
+      return {
+        lat: parsed.lat,
+        lng: parsed.lng,
+        locationId: typeof parsed.locationId === "number" ? parsed.locationId : undefined,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+// 내 위치 점: 도장 마커와 구분되는 작은 네이비 점 + 금박 테두리
+const MY_LOCATION_DOT_STYLE = {
+  width: "14px",
+  height: "14px",
+  borderRadius: "9999px",
+  backgroundColor: "#0F1E3C",
+  border: "2px solid #C9A24B",
+  boxShadow: "0 0 0 2px #E3EAE6",
+} as const;
+
 export default function HomePage() {
   const { address, isConnected } = useAccount();
 
@@ -99,9 +131,17 @@ export default function HomePage() {
 
   // 시연/개발용 모의 위치 상태
   const [isMockEnabled, setIsMockEnabled] = useState(false);
+  const [mockCoords, setMockCoords] = useState<Coords | null>(null);
+
+  // 실제 GPS 좌표 (모의 위치가 꺼져 있을 때 사용)
+  const [gpsCoords, setGpsCoords] = useState<Coords | null>(null);
+  const [gpsError, setGpsError] = useState<string | null>(null);
 
   const mapInstanceRef = useRef<any>(null);
   const overlaysRef = useRef<any[]>([]);
+  const myLocationOverlayRef = useRef<any>(null);
+
+  const myCoords = isMockEnabled ? mockCoords : gpsCoords;
 
   // 1. 백엔드 명소 목록 조회
   useEffect(() => {
@@ -151,21 +191,62 @@ export default function HomePage() {
     return map;
   }, [locations, visitedResults]);
 
+  // 체크인 화면에서 켜 둔 모의 위치가 있으면 그대로 이어받음
+  useEffect(() => {
+    const saved = readSavedMockCoords();
+    if (saved) {
+      const savedLocation = DEFAULT_LOCATIONS.find((loc) => loc.id === saved.locationId);
+      if (savedLocation) setSelectedLocation(savedLocation);
+      setMockCoords({ lat: saved.lat, lng: saved.lng });
+      setIsMockEnabled(true);
+    }
+  }, []);
+
+  const handleToggleMock = () => {
+    if (isMockEnabled) {
+      localStorage.removeItem(MOCK_COORDS_KEY);
+      setIsMockEnabled(false);
+      return;
+    }
+    setIsMockEnabled(true);
+  };
+
   // 모의 위치 활성화 시 선택한 명소 좌표를 localStorage에 동기화
   useEffect(() => {
-    if (isMockEnabled && selectedLocation) {
-      localStorage.setItem(
-        "logtrip_mock_coords",
-        JSON.stringify({
-          lat: selectedLocation.lat,
-          lng: selectedLocation.lng,
-          locationId: selectedLocation.id,
-        })
-      );
-    } else if (!isMockEnabled) {
-      localStorage.removeItem("logtrip_mock_coords");
-    }
+    if (!isMockEnabled || !selectedLocation) return;
+    const coords = { lat: selectedLocation.lat, lng: selectedLocation.lng };
+    setMockCoords(coords);
+    localStorage.setItem(
+      MOCK_COORDS_KEY,
+      JSON.stringify({ ...coords, locationId: selectedLocation.id })
+    );
   }, [isMockEnabled, selectedLocation]);
+
+  // 실제 GPS 위치 추적 (모의 위치가 꺼져 있을 때만)
+  useEffect(() => {
+    if (isMockEnabled) return;
+    if (typeof window === "undefined" || !("geolocation" in navigator)) {
+      setGpsError("이 브라우저는 위치 기능을 지원하지 않아요. 모의 위치를 켜서 확인하세요.");
+      return;
+    }
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        setGpsCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setGpsError(null);
+      },
+      (err) => {
+        setGpsError(
+          err.code === err.PERMISSION_DENIED
+            ? "위치 권한이 꺼져 있어 내 위치를 표시할 수 없어요. 브라우저 설정에서 위치 권한을 허용하세요."
+            : "현재 위치를 가져오지 못했어요. 잠시 후 다시 열거나 모의 위치를 켜세요."
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+    );
+
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [isMockEnabled]);
 
   // 3. Kakao Map 초기화 및 원형 도장 마커(CustomOverlay) 렌더링
   useEffect(() => {
@@ -257,6 +338,41 @@ export default function HomePage() {
     });
   }, [locations, visitedMap, selectedLocation]);
 
+  // 4. 내 위치 점 오버레이 (도장 마커와 별도로 관리)
+  useEffect(() => {
+    const kakao = typeof window !== "undefined" ? window.kakao : undefined;
+    const map = mapInstanceRef.current;
+
+    if (myLocationOverlayRef.current) {
+      myLocationOverlayRef.current.setMap(null);
+      myLocationOverlayRef.current = null;
+    }
+    if (!kakaoReady || !kakao?.maps || !map || !myCoords) return;
+
+    const dot = document.createElement("div");
+    dot.title = "내 위치";
+    Object.assign(dot.style, MY_LOCATION_DOT_STYLE);
+
+    const overlay = new kakao.maps.CustomOverlay({
+      position: new kakao.maps.LatLng(myCoords.lat, myCoords.lng),
+      content: dot,
+      yAnchor: 0.5,
+      zIndex: 5,
+    });
+    overlay.setMap(map);
+    myLocationOverlayRef.current = overlay;
+  }, [kakaoReady, myCoords]);
+
+  // 대체 지도(SVG)에서는 지도 범위 안에 있을 때만 내 위치 점을 표시
+  const myFallbackPosition =
+    myCoords &&
+    myCoords.lat >= 37.675 &&
+    myCoords.lat <= 37.825 &&
+    myCoords.lng >= 128.86 &&
+    myCoords.lng <= 129.055
+      ? projectToPassportMap(myCoords.lat, myCoords.lng)
+      : null;
+
   const isSelectedVisited = selectedLocation
     ? Boolean(visitedMap.get(selectedLocation.id))
     : false;
@@ -291,20 +407,31 @@ export default function HomePage() {
               <span className="inline-block w-3 h-3 rounded-full border border-dashed border-ink-black" />
               <span>안 가본 명소</span>
             </span>
+            <span className="flex items-center gap-1.5 text-ink-black/70">
+              <span className="inline-block w-2.5 h-2.5 rounded-full bg-cover-navy border-2 border-foil-gold" />
+              <span>내 위치</span>
+            </span>
           </div>
 
           <button
             type="button"
-            onClick={() => setIsMockEnabled(!isMockEnabled)}
+            onClick={handleToggleMock}
+            aria-pressed={isMockEnabled}
             className={`px-2.5 py-1 border text-xs font-mono rounded-[2px] ${
               isMockEnabled
                 ? "bg-cover-navy text-foil-gold border-cover-navy"
                 : "bg-paper text-ink-black border-guilloche"
             }`}
           >
-            {isMockEnabled ? "모의 위치 켜짐" : "모의 위치 끄기"}
+            {isMockEnabled ? "모의 위치 켜짐" : "모의 위치 꺼짐"}
           </button>
         </div>
+
+        {!isMockEnabled && gpsError && (
+          <p className="bg-paper border-b border-guilloche px-4 py-2 text-xs text-ink-red">
+            {gpsError}
+          </p>
+        )}
 
         {/* 제안 1번: 고정 높이(h-[420px]) 여권 삽화형 지도 영역 + 위경도 격자 및 원형 도장 마커 도면 */}
         <div className="relative h-[420px] w-full border-b-2 border-cover-navy overflow-hidden bg-paper">
@@ -394,6 +521,19 @@ export default function HomePage() {
                   </button>
                 );
               })}
+
+              {myFallbackPosition && (
+                <span
+                  title="내 위치"
+                  className="absolute z-20 pointer-events-none"
+                  style={{
+                    ...MY_LOCATION_DOT_STYLE,
+                    left: `${myFallbackPosition.x}%`,
+                    top: `${myFallbackPosition.y}%`,
+                    transform: "translate(-50%, -50%)",
+                  }}
+                />
+              )}
             </div>
           )}
 

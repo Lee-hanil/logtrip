@@ -20,7 +20,7 @@ if (fs.existsSync(localEnvPath)) {
 }
 
 // shared/TravelLog.json 로드
-const sharedJsonPath = path.resolve(__dirname, "../../../shared/TravelLog.json");
+const sharedJsonPath = path.resolve(__dirname, "../../shared/TravelLog.json");
 let defaultContractAddress = "0x5cc7312f0a38422A93240D35f31b200066b92771";
 let defaultChainId = 11155111;
 
