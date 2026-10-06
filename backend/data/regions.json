@@ -1,0 +1,13 @@
+[
+  { "name": "강릉", "center": { "lat": 37.75, "lng": 128.955 }, "level": 9 },
+  { "name": "서울", "center": { "lat": 37.567, "lng": 126.993 }, "level": 6 },
+  { "name": "경기·인천", "center": { "lat": 37.385, "lng": 126.9 }, "level": 10 },
+  { "name": "충청", "center": { "lat": 36.64, "lng": 127.63 }, "level": 11 },
+  { "name": "전주", "center": { "lat": 35.814, "lng": 127.15 }, "level": 4 },
+  { "name": "전남", "center": { "lat": 35.035, "lng": 127.07 }, "level": 11 },
+  { "name": "경주", "center": { "lat": 35.812, "lng": 129.284 }, "level": 8 },
+  { "name": "대구", "center": { "lat": 35.849, "lng": 128.6 }, "level": 6 },
+  { "name": "부산", "center": { "lat": 35.128, "lng": 129.085 }, "level": 8 },
+  { "name": "경남", "center": { "lat": 34.966, "lng": 128.35 }, "level": 10 },
+  { "name": "제주", "center": { "lat": 33.353, "lng": 126.59 }, "level": 10 }
+]

@@ -5,7 +5,8 @@
     "description": "동해안 최대의 해변이자 소나무 숲이 아름다운 강릉의 대표 명소",
     "lat": 37.8055,
     "lng": 128.9078,
-    "radiusMeter": 100
+    "radiusMeter": 100,
+    "region": "강릉"
   },
   {
     "id": 2,
@@ -13,7 +14,8 @@
     "description": "바다를 바라보며 커피를 즐길 수 있는 대한민국 대표 커피거리",
     "lat": 37.7718,
     "lng": 128.9482,
-    "radiusMeter": 100
+    "radiusMeter": 100,
+    "region": "강릉"
   },
   {
     "id": 3,
@@ -21,7 +23,8 @@
     "description": "세계에서 바다와 가장 가까운 간이역이자 일출 명소",
     "lat": 37.6918,
     "lng": 129.0325,
-    "radiusMeter": 100
+    "radiusMeter": 100,
+    "region": "강릉"
   },
   {
     "id": 4,
@@ -29,7 +32,8 @@
     "description": "신사임당과 율곡 이이가 태어난 유서 깊은 조선시대 고택",
     "lat": 37.7792,
     "lng": 128.8797,
-    "radiusMeter": 100
+    "radiusMeter": 100,
+    "region": "강릉"
   },
   {
     "id": 5,
@@ -37,7 +41,8 @@
     "description": "조선 후기의 전형적인 사대부 저택으로 한국 전통 가옥의 미를 간직한 곳",
     "lat": 37.7865,
     "lng": 128.8872,
-    "radiusMeter": 100
+    "radiusMeter": 100,
+    "region": "강릉"
   },
   {
     "id": 6,
@@ -45,7 +50,8 @@
     "description": "동해바다를 배경으로 다양한 현대미술품과 조각공원이 어우러진 복합예술공간",
     "lat": 37.7081,
     "lng": 129.0116,
-    "radiusMeter": 100
+    "radiusMeter": 100,
+    "region": "강릉"
   },
   {
     "id": 7,
@@ -53,6 +59,367 @@
     "description": "강릉의 전통과 다양한 먹거리가 가득한 대표 전통시장",
     "lat": 37.754,
     "lng": 128.8988,
-    "radiusMeter": 100
+    "radiusMeter": 100,
+    "region": "강릉"
+  },
+  {
+    "id": 8,
+    "name": "경복궁",
+    "description": "조선 왕조의 법궁이자 서울을 대표하는 궁궐",
+    "lat": 37.5796,
+    "lng": 126.977,
+    "radiusMeter": 250,
+    "region": "서울"
+  },
+  {
+    "id": 9,
+    "name": "북촌한옥마을",
+    "description": "경복궁과 창덕궁 사이에 한옥이 모여 있는 전통 주거지",
+    "lat": 37.5826,
+    "lng": 126.9831,
+    "radiusMeter": 200,
+    "region": "서울"
+  },
+  {
+    "id": 10,
+    "name": "남산서울타워",
+    "description": "남산 정상에서 서울 시내를 내려다보는 전망 타워",
+    "lat": 37.5512,
+    "lng": 126.9882,
+    "radiusMeter": 100,
+    "region": "서울"
+  },
+  {
+    "id": 11,
+    "name": "동대문디자인플라자",
+    "description": "곡선 외관이 인상적인 디자인 전시·문화 공간",
+    "lat": 37.5665,
+    "lng": 127.0092,
+    "radiusMeter": 150,
+    "region": "서울"
+  },
+  {
+    "id": 12,
+    "name": "수원화성",
+    "description": "정조가 쌓은 성곽으로 유네스코 세계유산",
+    "lat": 37.2871,
+    "lng": 127.0119,
+    "radiusMeter": 300,
+    "region": "경기·인천"
+  },
+  {
+    "id": 13,
+    "name": "남한산성",
+    "description": "병자호란의 역사가 깃든 산성이자 유네스코 세계유산",
+    "lat": 37.4785,
+    "lng": 127.182,
+    "radiusMeter": 300,
+    "region": "경기·인천"
+  },
+  {
+    "id": 14,
+    "name": "인천 차이나타운",
+    "description": "개항기부터 이어진 국내 최초의 차이나타운",
+    "lat": 37.4757,
+    "lng": 126.6178,
+    "radiusMeter": 150,
+    "region": "경기·인천"
+  },
+  {
+    "id": 15,
+    "name": "송도 센트럴파크",
+    "description": "바닷물 수로와 고층 빌딩이 어우러진 도심 공원",
+    "lat": 37.3925,
+    "lng": 126.639,
+    "radiusMeter": 300,
+    "region": "경기·인천"
+  },
+  {
+    "id": 16,
+    "name": "공주 공산성",
+    "description": "백제 웅진 시기의 왕성으로 금강을 따라 이어진 산성",
+    "lat": 36.4627,
+    "lng": 127.1255,
+    "radiusMeter": 300,
+    "region": "충청"
+  },
+  {
+    "id": 17,
+    "name": "대전 엑스포 한빛탑",
+    "description": "1993 대전 엑스포를 상징하는 전망탑",
+    "lat": 36.3762,
+    "lng": 127.3874,
+    "radiusMeter": 100,
+    "region": "충청"
+  },
+  {
+    "id": 18,
+    "name": "부여 정림사지",
+    "description": "백제 사비 시기의 절터와 오층석탑이 남은 곳",
+    "lat": 36.2794,
+    "lng": 126.9137,
+    "radiusMeter": 150,
+    "region": "충청"
+  },
+  {
+    "id": 19,
+    "name": "단양 도담삼봉",
+    "description": "남한강 위에 세 봉우리가 솟은 단양팔경의 첫째",
+    "lat": 36.9988,
+    "lng": 128.3443,
+    "radiusMeter": 150,
+    "region": "충청"
+  },
+  {
+    "id": 20,
+    "name": "전주한옥마을",
+    "description": "700여 채의 한옥이 모인 도심 속 한옥마을",
+    "lat": 35.815,
+    "lng": 127.153,
+    "radiusMeter": 200,
+    "region": "전주"
+  },
+  {
+    "id": 21,
+    "name": "경기전",
+    "description": "조선 태조 어진을 모신 사당",
+    "lat": 35.8155,
+    "lng": 127.1497,
+    "radiusMeter": 150,
+    "region": "전주"
+  },
+  {
+    "id": 22,
+    "name": "전동성당",
+    "description": "호남 최초의 로마네스크 양식 성당",
+    "lat": 35.8133,
+    "lng": 127.1493,
+    "radiusMeter": 100,
+    "region": "전주"
+  },
+  {
+    "id": 23,
+    "name": "전주 남부시장",
+    "description": "청년몰과 야시장으로 유명한 전통시장",
+    "lat": 35.8126,
+    "lng": 127.1473,
+    "radiusMeter": 100,
+    "region": "전주"
+  },
+  {
+    "id": 24,
+    "name": "여수 오동도",
+    "description": "동백나무 숲이 섬을 덮은 여수의 상징",
+    "lat": 34.7449,
+    "lng": 127.7665,
+    "radiusMeter": 300,
+    "region": "전남"
+  },
+  {
+    "id": 25,
+    "name": "순천만습지",
+    "description": "갈대밭과 갯벌이 펼쳐진 연안 습지",
+    "lat": 34.8862,
+    "lng": 127.5097,
+    "radiusMeter": 300,
+    "region": "전남"
+  },
+  {
+    "id": 26,
+    "name": "담양 죽녹원",
+    "description": "울창한 대나무 숲 산책로",
+    "lat": 35.3268,
+    "lng": 126.9866,
+    "radiusMeter": 200,
+    "region": "전남"
+  },
+  {
+    "id": 27,
+    "name": "목포 유달산",
+    "description": "목포 시내와 다도해가 내려다보이는 산",
+    "lat": 34.7925,
+    "lng": 126.3693,
+    "radiusMeter": 300,
+    "region": "전남"
+  },
+  {
+    "id": 28,
+    "name": "불국사",
+    "description": "신라 불교 예술을 대표하는 사찰이자 유네스코 세계유산",
+    "lat": 35.79,
+    "lng": 129.332,
+    "radiusMeter": 200,
+    "region": "경주"
+  },
+  {
+    "id": 29,
+    "name": "석굴암",
+    "description": "토함산 중턱의 신라 석굴 사원",
+    "lat": 35.795,
+    "lng": 129.349,
+    "radiusMeter": 100,
+    "region": "경주"
+  },
+  {
+    "id": 30,
+    "name": "첨성대",
+    "description": "현존하는 동양에서 가장 오래된 천문대",
+    "lat": 35.8347,
+    "lng": 129.219,
+    "radiusMeter": 100,
+    "region": "경주"
+  },
+  {
+    "id": 31,
+    "name": "동궁과 월지",
+    "description": "신라 왕궁의 별궁 터로 야경이 아름다운 연못",
+    "lat": 35.8346,
+    "lng": 129.2266,
+    "radiusMeter": 150,
+    "region": "경주"
+  },
+  {
+    "id": 32,
+    "name": "동성로",
+    "description": "대구 도심의 대표 번화가",
+    "lat": 35.869,
+    "lng": 128.596,
+    "radiusMeter": 200,
+    "region": "대구"
+  },
+  {
+    "id": 33,
+    "name": "김광석 다시그리기길",
+    "description": "가수 김광석을 기리는 벽화 골목",
+    "lat": 35.8603,
+    "lng": 128.6067,
+    "radiusMeter": 150,
+    "region": "대구"
+  },
+  {
+    "id": 34,
+    "name": "수성못",
+    "description": "산책로와 야경으로 사랑받는 도심 호수",
+    "lat": 35.8278,
+    "lng": 128.6177,
+    "radiusMeter": 300,
+    "region": "대구"
+  },
+  {
+    "id": 35,
+    "name": "서문시장",
+    "description": "조선 시대부터 이어진 대구 최대의 전통시장",
+    "lat": 35.869,
+    "lng": 128.581,
+    "radiusMeter": 150,
+    "region": "대구"
+  },
+  {
+    "id": 36,
+    "name": "해운대해수욕장",
+    "description": "부산을 대표하는 해수욕장",
+    "lat": 35.1587,
+    "lng": 129.1604,
+    "radiusMeter": 300,
+    "region": "부산"
+  },
+  {
+    "id": 37,
+    "name": "감천문화마을",
+    "description": "산비탈에 알록달록한 집이 계단식으로 늘어선 마을",
+    "lat": 35.0975,
+    "lng": 129.0106,
+    "radiusMeter": 200,
+    "region": "부산"
+  },
+  {
+    "id": 38,
+    "name": "광안리해수욕장",
+    "description": "광안대교 야경이 펼쳐지는 해수욕장",
+    "lat": 35.1532,
+    "lng": 129.1186,
+    "radiusMeter": 300,
+    "region": "부산"
+  },
+  {
+    "id": 39,
+    "name": "자갈치시장",
+    "description": "국내 최대 규모의 수산시장",
+    "lat": 35.0967,
+    "lng": 129.0305,
+    "radiusMeter": 150,
+    "region": "부산"
+  },
+  {
+    "id": 40,
+    "name": "통영 동피랑마을",
+    "description": "통영항이 내려다보이는 벽화 마을",
+    "lat": 34.8455,
+    "lng": 128.4277,
+    "radiusMeter": 150,
+    "region": "경남"
+  },
+  {
+    "id": 41,
+    "name": "진주성",
+    "description": "남강 절벽 위에 선 임진왜란 격전지",
+    "lat": 35.1897,
+    "lng": 128.0817,
+    "radiusMeter": 300,
+    "region": "경남"
+  },
+  {
+    "id": 42,
+    "name": "거제 바람의언덕",
+    "description": "바다를 향한 풍차와 언덕이 있는 전망 명소",
+    "lat": 34.7428,
+    "lng": 128.6625,
+    "radiusMeter": 150,
+    "region": "경남"
+  },
+  {
+    "id": 43,
+    "name": "남해 독일마을",
+    "description": "파독 교포들이 정착한 독일식 주택 마을",
+    "lat": 34.7989,
+    "lng": 128.041,
+    "radiusMeter": 200,
+    "region": "경남"
+  },
+  {
+    "id": 44,
+    "name": "성산일출봉",
+    "description": "바다 위로 솟은 응회구로 일출 명소",
+    "lat": 33.459,
+    "lng": 126.9425,
+    "radiusMeter": 300,
+    "region": "제주"
+  },
+  {
+    "id": 45,
+    "name": "협재해수욕장",
+    "description": "에메랄드빛 바다와 비양도가 보이는 해변",
+    "lat": 33.394,
+    "lng": 126.2397,
+    "radiusMeter": 300,
+    "region": "제주"
+  },
+  {
+    "id": 46,
+    "name": "섭지코지",
+    "description": "해안 절벽과 초원이 이어진 곶",
+    "lat": 33.424,
+    "lng": 126.931,
+    "radiusMeter": 300,
+    "region": "제주"
+  },
+  {
+    "id": 47,
+    "name": "천지연폭포",
+    "description": "난대림 계곡 끝에 떨어지는 폭포",
+    "lat": 33.247,
+    "lng": 126.5545,
+    "radiusMeter": 150,
+    "region": "제주"
   }
 ]

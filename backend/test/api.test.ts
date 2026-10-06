@@ -17,20 +17,45 @@ describe("GPS Verification Backend API", () => {
     corsOrigin: "http://localhost:3000",
   });
 
-  it("GET /locations - 강릉 명소 목록을 반환해야 함", async () => {
+  it("GET /locations - 전국 명소 목록을 region과 함께 반환해야 함", async () => {
     const res = await request(app).get("/locations");
 
     assert.equal(res.status, 200);
     assert.ok(Array.isArray(res.body));
-    assert.equal(res.body.length, 7);
+    assert.equal(res.body.length, 47);
+    for (const loc of res.body) {
+      assert.equal(typeof loc.region, "string");
+    }
 
     // 첫 번째 장소(경포해변) 필드 검증
     const gyeongpo = res.body.find((l: any) => l.id === 1);
     assert.ok(gyeongpo);
     assert.equal(gyeongpo.name, "경포해변");
+    assert.equal(gyeongpo.region, "강릉");
     assert.equal(gyeongpo.radiusMeter, 100);
     assert.equal(typeof gyeongpo.lat, "number");
     assert.equal(typeof gyeongpo.lng, "number");
+  });
+
+  it("GET /regions - 지역 순서, 명소 수, 지도 좌표를 반환해야 함", async () => {
+    const res = await request(app).get("/regions");
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(
+      res.body.map((r: any) => r.name),
+      ["강릉", "서울", "경기·인천", "충청", "전주", "전남", "경주", "대구", "부산", "경남", "제주"]
+    );
+    assert.equal(res.body[0].locationCount, 7);
+    for (const region of res.body.slice(1)) {
+      assert.equal(region.locationCount, 4);
+    }
+    const total = res.body.reduce((sum: number, r: any) => sum + r.locationCount, 0);
+    assert.equal(total, 47);
+    for (const region of res.body) {
+      assert.equal(typeof region.center.lat, "number");
+      assert.equal(typeof region.center.lng, "number");
+      assert.ok(Number.isInteger(region.level) && region.level >= 1 && region.level <= 14);
+    }
   });
 
   it("POST /verify-visit - 반경 100m 이내인 경우 서명 발급 성공 (200)", async () => {

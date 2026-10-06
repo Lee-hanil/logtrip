@@ -1,19 +1,15 @@
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import express from "express";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { isAddress, isHex, verifyMessage } from "viem";
 import { config } from "./config.js";
+import { loadData } from "./data.js";
 import { calculateDistanceMeters } from "./utils/haversine.js";
 import { createVisitSignature, generateNonce } from "./services/signer.js";
 import { createHasVisitedReader } from "./services/chain.js";
 import { CODE_TTL_MS, createBenefitStore, generateBenefitCode } from "./services/benefits.js";
 import { ALLOWED_PHOTO_MIMES, MAX_PHOTO_BYTES, createPinataUploader, detectPhotoMime, } from "./services/ipfs.js";
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 export function createApp(customConfig, deps = {}) {
     const activeConfig = { ...config, ...customConfig };
     const now = deps.now ?? (() => Date.now());
@@ -60,12 +56,18 @@ export function createApp(customConfig, deps = {}) {
         message: { error: "요청 횟수 제한을 초과했습니다. 잠시 후 다시 시도해 주세요." },
     });
     app.use(limiter);
-    // locations.json 로드
-    const locationsFilePath = path.resolve(__dirname, "../data/locations.json");
-    const locations = JSON.parse(fs.readFileSync(locationsFilePath, "utf-8"));
+    // data/locations.json, regions.json, partners.json 로드
+    const { locations, regions, partners } = loadData();
     // 1. GET /locations - 명소 목록 조회
     app.get("/locations", (_req, res) => {
         res.json(locations);
+    });
+    // 1-1. GET /regions - 지역 목록 (명소 수, 지도 이동용 중심 좌표·레벨)
+    app.get("/regions", (_req, res) => {
+        res.json(regions.map((region) => ({
+            ...region,
+            locationCount: locations.filter((loc) => loc.region === region.name).length,
+        })));
     });
     // 2. POST /verify-visit - GPS 검증 및 서명 발급
     app.post("/verify-visit", async (req, res) => {
@@ -86,7 +88,7 @@ export function createApp(customConfig, deps = {}) {
             }
             // Haversine 거리 계산
             const distanceMeters = calculateDistanceMeters(lat, lng, targetLocation.lat, targetLocation.lng);
-            // 반경 100m 검증: 반경 밖이면 403 Forbidden
+            // 명소별 허용 반경 검증: 반경 밖이면 403 Forbidden
             if (distanceMeters > targetLocation.radiusMeter) {
                 return res.status(403).json({
                     error: `위치 인증 실패: 허용 반경(${targetLocation.radiusMeter}m)을 벗어났습니다.`,
@@ -123,9 +125,6 @@ export function createApp(customConfig, deps = {}) {
             return res.status(500).json({ error: "서명 발급 중 서버 내부 오류가 발생했습니다." });
         }
     });
-    // partners.json 로드
-    const partnersFilePath = path.resolve(__dirname, "../data/partners.json");
-    const partners = JSON.parse(fs.readFileSync(partnersFilePath, "utf-8"));
     const rejectBenefit = (res, status, reason, error, extra = {}) => res.status(status).json({ approved: false, reason, error, ...extra });
     // 3. GET /partners - 제휴업체 목록 조회 (연결된 명소 이름 포함)
     app.get("/partners", (_req, res) => {

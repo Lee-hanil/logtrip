@@ -19,5 +19,75 @@
     "category": "식당",
     "locationId": 7,
     "benefit": "닭강정 중자 구매 시 음료 1병 증정"
+  },
+  {
+    "id": "bukchon-hanok-stay",
+    "name": "북촌 골목 한옥스테이",
+    "category": "숙박",
+    "locationId": 9,
+    "benefit": "1박 숙박비 10% 할인 + 전통차 1잔 무료"
+  },
+  {
+    "id": "hwaseong-galbi",
+    "name": "화성 성곽길 갈비",
+    "category": "식당",
+    "locationId": 12,
+    "benefit": "갈비 2인분 주문 시 냉면 1그릇 무료"
+  },
+  {
+    "id": "gongsanseong-noodle",
+    "name": "공산성 강변 칼국수",
+    "category": "식당",
+    "locationId": 16,
+    "benefit": "칼국수 주문 시 만두 1접시 무료"
+  },
+  {
+    "id": "hanok-bibimbap",
+    "name": "한옥마을 돌솥 비빔밥",
+    "category": "식당",
+    "locationId": 20,
+    "benefit": "비빔밥 주문 시 모주 1잔 무료"
+  },
+  {
+    "id": "odongdo-seaside-house",
+    "name": "오동도 바닷가 게스트하우스",
+    "category": "숙박",
+    "locationId": 24,
+    "benefit": "1박 숙박비 10% 할인 + 조식 무료"
+  },
+  {
+    "id": "wolji-tea-house",
+    "name": "월지 달빛 찻집",
+    "category": "카페",
+    "locationId": 31,
+    "benefit": "음료 2잔 주문 시 전통 다과 1세트 무료"
+  },
+  {
+    "id": "seomun-noodle",
+    "name": "서문시장 손칼국수",
+    "category": "식당",
+    "locationId": 35,
+    "benefit": "칼국수 주문 시 납작만두 1접시 무료"
+  },
+  {
+    "id": "haeundae-ocean-house",
+    "name": "해운대 바다 게스트하우스",
+    "category": "숙박",
+    "locationId": 36,
+    "benefit": "1박 숙박비 10% 할인 + 늦은 체크아웃"
+  },
+  {
+    "id": "dongpirang-cafe",
+    "name": "동피랑 언덕 카페",
+    "category": "카페",
+    "locationId": 40,
+    "benefit": "음료 주문 시 꿀빵 1개 무료"
+  },
+  {
+    "id": "seongsan-sunrise-house",
+    "name": "성산 일출 민박",
+    "category": "숙박",
+    "locationId": 44,
+    "benefit": "1박 숙박비 10% 할인 + 조식 무료"
   }
 ]
