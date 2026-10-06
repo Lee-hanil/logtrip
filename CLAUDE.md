@@ -15,10 +15,18 @@ LogTrip: GPS-verified, on-chain travel log (Sepolia) with a passport/stamp UI an
 
 ## Design rules
 
-- Passport concept. Colors: navy cover `#0F1E3C`, gold foil `#C9A24B`, grey-green inner pages `#E3EAE6`. Stamp inks (4): purple `#5B3FA8`, red `#C23A2B`, teal `#1F7A7A`, ink black `#1B1B1F`.
-- Fonts: Black Han Sans (headings), Pretendard (body), IBM Plex Mono (data).
-- Motion only in two places: the cover opening and the stamp landing.
-- Copy: short, plain Korean. Error messages don't apologize; they state the cause and how to fix it.
+Concept: "regional color sticker book" for people in their 20s. Light, crisp, app-like; not a government document.
+
+- **Stickers:** stamps and badges look like stickers: thick white border, slight tilt, short shadow (`.sticker` in `globals.css`, tilt via `--tilt`).
+- **Tokens** (`tailwind.config.ts`): ink navy `ink #14193A` (text, primary buttons), `bg #F5F6FA`, `card #FFFFFF`, `line #E3E6EF` (thin borders), `muted #6B7088`, electric blue `point #3D5AFE`, lemon `lemon #FFE14D` (badges and highlights only).
+- **Region colors:** each region has its own color, used the same way in chips, map markers, progress, and badges. The mapping lives only in `frontend/src/theme/regions.ts` (`getRegionColor(name)` returns `{fill, tint, on}`). Unknown or missing regions get `DEFAULT_REGION_COLOR`. Region order and names come from `GET /regions`; never hardcode them elsewhere.
+- **Font:** Pretendard only, with weights 400/600/800 for hierarchy. No Black Han Sans, IBM Plex Mono, or Noto Sans KR. Use `tabular-nums` for numbers.
+- **Radius hierarchy:** large sheet `rounded-sheet` 28px, card `rounded-card` 20px, button `rounded-btn` 16px, chip `rounded-full`. Don't give every element the same radius or the same grey shadow. Keep shadows very faint (`shadow-sheet`, `shadow-sticker`, `shadow-float`) and separate things with thin `border-line` borders instead.
+- **Don't use:** page numbers like "PAGE 01", lat/lng headers, English all-caps labels, meta text joined with dots, buttons with arrows (→), or government terms like "출입국/사증/색인". Use only "여권", "도장", "뱃지".
+- **App structure:** no top nav. `components/shell/`: `TopBar` (logo + wallet chip), `NetworkBanner` (small banner for the wrong network), `BottomTabBar` (지도 / 내 여권 / 혜택; docked on mobile, floating pill on desktop), `PageContainer` (centered, max 720px). The map page uses the full width; every other page wraps its content in `PageContainer`. `<main>` reserves bottom padding for the tab bar.
+- **Motion:** only three deliberate motions: the bottom sheet spring (`animate-sheet-up`), the stamp slam (`animate-stamp-slam`), and the passport cover opening (`animate-cover-open`). All are off under `prefers-reduced-motion`.
+- **Copy:** short, friendly 해요체. Error messages don't apologize; they state the cause and how to fix it. Empty states tell the user what to do next.
+- **Legacy tokens** (`cover-navy`, `foil-gold`, `paper`, `guilloche`, `ink-*`, `.font-display`, `.font-mono`, `.passport-guilloche-sheet`) are temporarily mapped to the new values so existing pages still render. Don't use them in new code; remove them as each page is redesigned.
 
 ## Commands
 
@@ -55,7 +63,7 @@ No frontend tests exist.
 
 1. **Locations** live only in `backend/data/locations.json` (nationwide landmarks, `id`, `lat/lng`, `radiusMeter`, `region`). Regions (chip order, center, level) live in `backend/data/regions.json` and are served by `GET /regions`, fetched only through `frontend/src/hooks/useRegions.ts` (key `["regions"]`). On-chain `locationId` is this `id`. The frontend has no fallback copy: the only fetch of `GET {NEXT_PUBLIC_BACKEND_URL}/locations` is `frontend/src/hooks/useLocations.ts` (React Query, key `["locations"]`, shared cache, `retry: 1`), used by `/`, `/check-in/[id]`, `/passport`, and `/feed/[id]`. It passes the response through unchanged, so extra fields such as `region` (optional on `LocationItem`) reach the pages as is. On failure, pages show `components/LocationsStatus.tsx` ("명소 목록을 불러오지 못했어요" + 다시 시도), never a stale list.
    - A `locationId` with no matching location is shown as "알 수 없는 명소 #{id}" via `frontend/src/utils/locationName.ts` (`getLocationName`), used by passport, feed, check-in, and benefits.
-   - Home map (`app/page.tsx`): opens on all of Korea (Kakao level 12, or 13 when narrower than 640px). Region chips move the map with `setBounds` over that region's locations. Stamp markers are `kakao.maps.Marker`s with SVG data-URL images from `utils/stampMarker.ts`, grouped by `MarkerClusterer`. The clusterer officially accepts only `Marker`, not `CustomOverlay`, and the SDK must be loaded with `libraries=clusterer` (see `layout.tsx`).
+   - Home map (`app/page.tsx`): opens on all of Korea (Kakao level 12, or 13 when narrower than 640px). Region chips move the map with `setBounds` over that region's locations. Stamp markers are `kakao.maps.Marker`s with SVG data-URL sticker images from `utils/stampMarker.ts` (region color from `theme/regions.ts`), grouped by `MarkerClusterer`. Selecting a marker opens a bottom sheet over the map (a floating card on desktop). The clusterer officially accepts only `Marker`, not `CustomOverlay`, and the SDK must be loaded with `libraries=clusterer` (see `layout.tsx`).
 2. **GPS verification**: frontend `check-in/[id]` sends `{userAddress, locationId, lat, lng}` to `POST /verify-visit`. Backend (`backend/src/app.ts`) computes Haversine distance, returns 403 if outside radius, otherwise returns `{nonce, deadline, signature}` (128-bit random nonce, 5-minute deadline).
 3. **Signature format must match on both sides**: `backend/src/services/signer.ts` signs `keccak256(abi.encodePacked(user, locationId, nonce, deadline, chainId, contractAddress))` as an EIP-191 personal message; `TravelLog.recordVisit` rebuilds the same hash with `msg.sender`, `block.chainid`, `address(this)` and recovers via `MessageHashUtils.toEthSignedMessageHash` + `ECDSA.recover`. Changing the field list/order requires updating the signer, the contract, and the `createSignature` helper in `contracts/test/TravelLog.ts`.
 4. **On-chain write**: the user's wallet calls `recordVisit(locationId, photoIPFS, memo, nonce, deadline, signature)`. Nonces are per-user (`isNonceUsed[user][nonce]`). The contract does not block repeat visits to the same location.

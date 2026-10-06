@@ -18,6 +18,7 @@ import { useLocations } from "@/hooks/useLocations";
 import { getPhotoUrl } from "@/utils/ipfs";
 import { getLocationName } from "@/utils/locationName";
 import { RegionTag } from "@/components/RegionTag";
+import { PageContainer } from "@/components/shell/PageContainer";
 
 export interface FeedVisitItem {
   id: string;
@@ -265,9 +266,9 @@ export default function LocationFeedPage() {
   const isVisitedUser = Boolean(isConnected && hasVisited);
 
   return (
-    <div className="flex-1 pt-6 pb-28 px-3 sm:px-6">
+    <PageContainer className="pb-28">
       {/* 모바일(390px) 기준 설계, 데스크톱에서는 여권 펼침 폭(760px)으로 가운데 정렬 */}
-      <div className="max-w-[760px] mx-auto border-2 border-cover-navy bg-paper passport-guilloche-sheet">
+      <div className="border-2 border-cover-navy bg-paper passport-guilloche-sheet">
         {/* 상단: 명소 이름 & 인증된 방문 수 */}
         <header className="p-5 sm:p-7 border-b-2 border-cover-navy bg-paper/90 space-y-4">
           <div className="flex items-center justify-between text-xs border-b border-guilloche pb-2.5">
@@ -440,8 +441,9 @@ export default function LocationFeedPage() {
       </div>
 
       {/* 하단 고정 버튼: 모든 사용자에게 /check-in/[id]로 가는 버튼 표시 */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 bg-paper border-t-2 border-cover-navy px-4 py-3">
-        <div className="max-w-[760px] mx-auto">
+      {/* 하단 탭바 바로 위에 고정 */}
+      <div className="fixed left-0 right-0 bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] sm:bottom-24 z-30 bg-card border-t border-line px-4 py-3">
+        <div className="max-w-page mx-auto">
           <Link
             href={`/check-in/${locationId}`}
             className="block w-full py-3 px-4 bg-cover-navy text-foil-gold text-center text-xs sm:text-sm font-bold rounded-[2px]"
@@ -452,6 +454,6 @@ export default function LocationFeedPage() {
           </Link>
         </div>
       </div>
-    </div>
+    </PageContainer>
   );
 }

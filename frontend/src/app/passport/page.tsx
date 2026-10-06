@@ -18,6 +18,7 @@ import {
   getRegionOrder,
   type RegionProgress,
 } from "@/utils/regions";
+import { PageContainer } from "@/components/shell/PageContainer";
 
 type OrderedVisit = Visit & { visitOrder: number };
 
@@ -424,8 +425,8 @@ export default function PassportPage() {
   };
 
   return (
-    <div className="flex-1 py-6 px-3 sm:px-6">
-      <div className="relative max-w-[760px] mx-auto">
+    <PageContainer>
+      <div className="relative">
         {/* 1. 네이비 여권 표지 (진입 시 보이고, 탭하면 한 번 열리면서 내지가 나타남) */}
         {coverState !== "opened" && (
           <div
@@ -687,6 +688,6 @@ export default function PassportPage() {
           </div>
         )}
       </div>
-    </div>
+    </PageContainer>
   );
 }

@@ -18,6 +18,7 @@ import { RegionTag } from "@/components/RegionTag";
 import { useLocations } from "@/hooks/useLocations";
 import { BACKEND_URL, fetchPartners, latestVisitByLocation } from "@/utils/benefits";
 import { getLocationName } from "@/utils/locationName";
+import { PageContainer } from "@/components/shell/PageContainer";
 
 const REJECT_TITLES: Record<BenefitRejectReason, string> = {
   NOT_VISITED: "방문 기록 없음",
@@ -219,7 +220,7 @@ export default function BenefitDetailPage() {
     step === "challenge" ? "인증 메시지 받는 중" : step === "signing" ? "지갑에서 서명하세요" : "방문 기록 확인 중";
 
   return (
-    <div className="flex-1 py-6 px-4">
+    <PageContainer>
       <div className="max-w-[480px] mx-auto border-2 border-cover-navy bg-paper passport-guilloche-sheet">
         <header className="p-5 border-b-2 border-cover-navy bg-paper/90 space-y-3">
           <div className="flex items-center justify-between text-xs">
@@ -300,7 +301,7 @@ export default function BenefitDetailPage() {
           </div>
         )}
       </div>
-    </div>
+    </PageContainer>
   );
 }
 

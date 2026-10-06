@@ -3,101 +3,105 @@
 @tailwind utilities;
 
 :root {
-  --cover-navy: #0F1E3C;
-  --foil-gold: #C9A24B;
-  --paper: #E3EAE6;
-  --guilloche: #9DB8B0;
-  --ink-violet: #5B3FA8;
-  --ink-red: #C23A2B;
-  --ink-teal: #1F7A7A;
-  --ink-black: #1B1B1F;
+  --ink: #14193A;
+  --bg: #F5F6FA;
+  --card: #FFFFFF;
+  --line: #E3E6EF;
+  --muted: #6B7088;
+  --point: #3D5AFE;
+  --lemon: #FFE14D;
 
-  --background: #E3EAE6;
-  --foreground: #1B1B1F;
+  /* 상단 바 / 하단 탭바 높이 (본문 여백 계산용) */
+  --topbar-h: 52px;
+  --tabbar-h: 64px;
 }
 
 body {
-  color: var(--ink-black);
-  background-color: var(--paper);
+  color: var(--ink);
+  background-color: var(--bg);
   min-height: 100vh;
+  font-feature-settings: "ss06";
 }
 
-/* 색상 및 폰트 유틸리티 보장 */
-.bg-cover-navy { background-color: #0F1E3C; }
-.text-cover-navy { color: #0F1E3C; }
-.border-cover-navy { border-color: #0F1E3C; }
-
-.bg-foil-gold { background-color: #C9A24B; }
-.text-foil-gold { color: #C9A24B; }
-.border-foil-gold { border-color: #C9A24B; }
-
-.bg-paper { background-color: #E3EAE6; }
-.text-paper { color: #E3EAE6; }
-.border-paper { border-color: #E3EAE6; }
-
-.bg-guilloche { background-color: #9DB8B0; }
-.text-guilloche { color: #9DB8B0; }
-.border-guilloche { border-color: #9DB8B0; }
-
-.bg-ink-violet { background-color: #5B3FA8; }
-.text-ink-violet { color: #5B3FA8; }
-.bg-ink-red { background-color: #C23A2B; }
-.text-ink-red { color: #C23A2B; }
-.border-ink-red { border-color: #C23A2B; }
-.bg-ink-teal { background-color: #1F7A7A; }
-.text-ink-teal { color: #1F7A7A; }
-.border-ink-teal { border-color: #1F7A7A; }
-.bg-ink-black { background-color: #1B1B1F; }
-.text-ink-black { color: #1B1B1F; }
-
-.font-display { font-family: var(--font-display), sans-serif; }
-.font-mono { font-family: var(--font-mono), monospace; }
-
-/* 여권 내지 위조 방지 세선 패턴 */
+/* 이전 디자인 호환: 페이지 개편(2·3단계)에서 제거합니다. 서체는 Pretendard 하나만 씁니다. */
+.font-display {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
 .passport-guilloche-sheet {
-  background-color: #E3EAE6;
-  background-image:
-    repeating-linear-gradient(
-      0deg,
-      transparent,
-      transparent 23px,
-      rgba(157, 184, 176, 0.28) 23px,
-      rgba(157, 184, 176, 0.28) 24px
-    ),
-    repeating-linear-gradient(
-      90deg,
-      transparent,
-      transparent 23px,
-      rgba(157, 184, 176, 0.16) 23px,
-      rgba(157, 184, 176, 0.16) 24px
-    );
+  background-color: var(--card);
 }
 
-/* 비자 페이지에 붙여놓은 사진: 흰 테두리 + 위쪽 반투명 종이 테이프 (모션 없음) */
+@layer components {
+  /* 스티커: 두꺼운 흰 테두리 + 약간의 기울기(--tilt) + 짧은 그림자 */
+  .sticker {
+    border: 4px solid #FFFFFF;
+    transform: rotate(var(--tilt, 0deg));
+    box-shadow: 0 2px 0 rgba(20, 25, 58, 0.12), 0 4px 10px rgba(20, 25, 58, 0.06);
+  }
+}
+
+/* 사진도 스티커처럼 흰 테두리로 붙임 (테이프 장식 없음) */
 .pasted-photo {
   background-color: #FFFFFF;
-  padding: 6px 6px 18px;
-  box-shadow: 0 1px 2px rgba(27, 27, 31, 0.18), 0 4px 10px rgba(27, 27, 31, 0.08);
+  padding: 5px;
+  border-radius: 14px;
+  box-shadow: 0 2px 0 rgba(20, 25, 58, 0.1), 0 4px 10px rgba(20, 25, 58, 0.05);
 }
-
+.pasted-photo img {
+  border-radius: 10px;
+}
 .pasted-photo-tape {
-  position: absolute;
-  top: -9px;
-  left: 50%;
-  width: 56%;
-  height: 18px;
-  transform: translateX(-50%) rotate(-3deg);
-  background-color: rgba(233, 222, 190, 0.78);
-  box-shadow: 0 1px 1px rgba(27, 27, 31, 0.08);
-  /* 테이프 양 끝을 손으로 뜯은 듯한 톱니 모양 */
-  clip-path: polygon(
-    0% 12%, 3% 0%, 6% 14%, 9% 2%, 12% 10%, 88% 4%, 91% 14%, 94% 0%, 97% 12%, 100% 2%,
-    100% 90%, 97% 100%, 94% 86%, 91% 98%, 88% 88%, 12% 96%, 9% 86%, 6% 100%, 3% 88%, 0% 98%
-  );
-  z-index: 1;
+  display: none;
 }
 
-/* 모션 1: /passport 진입 시 표지가 열리는 효과 (1회) */
+/* 모션은 세 가지뿐: 하단 시트 스프링, 도장 쾅, 여권 표지 열림 */
+
+/* 모션 1: 하단 시트가 아래에서 올라와 살짝 튕기고 멈춤 */
+@keyframes sheetUp {
+  0% {
+    transform: translateY(100%);
+  }
+  62% {
+    transform: translateY(-3%);
+  }
+  82% {
+    transform: translateY(1%);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-up {
+  animation: sheetUp 0.45s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+/* 모션 2: 도장(스티커)이 커진 상태에서 쾅 붙고 살짝 흔들린 뒤 멈춤. 최종 투명도는 요소 자체 값을 따름 */
+@keyframes stampSlam {
+  0% {
+    transform: scale(1.35) rotate(calc(var(--stamp-rot, -6deg) - 8deg));
+    opacity: 0;
+  }
+  55% {
+    transform: scale(0.94) rotate(var(--stamp-rot, -6deg));
+  }
+  78% {
+    transform: scale(1.03) rotate(calc(var(--stamp-rot, -6deg) + 1deg));
+  }
+  100% {
+    transform: scale(1) rotate(var(--stamp-rot, -6deg));
+  }
+}
+
+.animate-stamp-slam {
+  animation: stampSlam 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* 모션 3: /passport 진입 시 표지가 열림 (1회) */
 @keyframes passportCoverOpen {
   0% {
     transform: perspective(1200px) rotateY(0deg);
@@ -119,40 +123,25 @@ body {
   animation: passportCoverOpen 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* 모션 2: 체크인 확정 시 도장이 120% -> 100%로 0.25초 안에 찍히고 살짝 흔들린 뒤 멈추는 효과 */
-@keyframes stampSlam {
-  0% {
-    transform: scale(1.2) translate(0px, -6px) rotate(var(--stamp-rot, -6deg));
-    opacity: 0.2;
-  }
-  65% {
-    transform: scale(1.0) translate(-2px, 1.5px) rotate(calc(var(--stamp-rot, -6deg) - 1.5deg));
-    opacity: 0.96;
-  }
-  82% {
-    transform: scale(1.01) translate(1.5px, -1px) rotate(calc(var(--stamp-rot, -6deg) + 1deg));
-    opacity: 0.9;
-  }
-  100% {
-    transform: scale(1.0) translate(0px, 0px) rotate(var(--stamp-rot, -6deg));
-    opacity: 0.85;
-  }
-}
-
-.animate-stamp-slam {
-  animation: stampSlam 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-/* prefers-reduced-motion 설정 시 모션 없이 결과만 즉시 표시 */
+/* prefers-reduced-motion이면 모든 모션을 끄고 결과만 바로 보여줌 */
 @media (prefers-reduced-motion: reduce) {
+  .animate-sheet-up {
+    animation: none !important;
+    transform: none !important;
+  }
+  .animate-stamp-slam {
+    animation: none !important;
+    transform: rotate(var(--stamp-rot, -6deg)) !important;
+  }
   .animate-cover-open {
     animation: none !important;
     opacity: 0 !important;
     visibility: hidden !important;
   }
-  .animate-stamp-slam {
-    animation: none !important;
-    opacity: 0.85 !important;
-    transform: scale(1) rotate(var(--stamp-rot, -6deg)) !important;
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

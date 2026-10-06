@@ -12,6 +12,7 @@ import { useRegions } from "@/hooks/useRegions";
 import { fetchPartners, latestVisitByLocation } from "@/utils/benefits";
 import { getLocationName } from "@/utils/locationName";
 import { getRegionOrder } from "@/utils/regions";
+import { PageContainer } from "@/components/shell/PageContainer";
 
 const chipClassName = (active: boolean) =>
   `shrink-0 px-2.5 py-1 text-xs border rounded-[2px] flex items-center gap-1.5 ${
@@ -74,7 +75,7 @@ export default function BenefitsPage() {
   );
 
   return (
-    <div className="flex-1 py-6 px-4">
+    <PageContainer>
       <div className="max-w-[640px] mx-auto border-2 border-cover-navy bg-paper passport-guilloche-sheet">
         <header className="p-5 sm:p-7 border-b-2 border-cover-navy bg-paper/90 space-y-2">
           <h1 className="font-display text-3xl tracking-tight text-ink-black">제휴 혜택</h1>
@@ -209,6 +210,6 @@ export default function BenefitsPage() {
           </>
         )}
       </div>
-    </div>
+    </PageContainer>
   );
 }

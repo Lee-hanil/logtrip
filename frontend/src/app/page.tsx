@@ -8,12 +8,12 @@ import { TRAVEL_LOG_ADDRESS, TRAVEL_LOG_ABI } from "@/config/contract";
 import { LocationsStatus } from "@/components/LocationsStatus";
 import { useLocations } from "@/hooks/useLocations";
 import { useRegions } from "@/hooks/useRegions";
+import { getRegionColor } from "@/theme/regions";
 import {
   CLUSTER_CALCULATOR,
   CLUSTER_STYLES,
   STAMP_MARKER_SELECTED_SIZE,
   STAMP_MARKER_SIZE,
-  getSpotInkColor,
   getSpotRotation,
   getStampMarkerDataUrl,
 } from "@/utils/stampMarker";
@@ -63,13 +63,6 @@ function projectToPassportMap(lat: number, lng: number, b: Bounds): { x: number;
   };
 }
 
-// 37.6918 -> 37°41'
-function formatDegree(value: number): string {
-  const deg = Math.floor(value);
-  const min = Math.round((value - deg) * 60);
-  return min === 60 ? `${deg + 1}°00'` : `${deg}°${String(min).padStart(2, "0")}'`;
-}
-
 const MOCK_COORDS_KEY = "logtrip_mock_coords";
 
 function readSavedMockCoords(): (Coords & { locationId?: number }) | null {
@@ -90,14 +83,14 @@ function readSavedMockCoords(): (Coords & { locationId?: number }) | null {
   return null;
 }
 
-// 내 위치 점: 도장 마커와 구분되는 작은 네이비 점 + 금박 테두리
+// 내 위치 점: 스티커 마커와 구분되는 작은 일렉트릭 블루 점 + 흰 테두리
 const MY_LOCATION_DOT_STYLE = {
-  width: "14px",
-  height: "14px",
+  width: "16px",
+  height: "16px",
   borderRadius: "9999px",
-  backgroundColor: "#0F1E3C",
-  border: "2px solid #C9A24B",
-  boxShadow: "0 0 0 2px #E3EAE6",
+  backgroundColor: "#3D5AFE",
+  border: "3px solid #FFFFFF",
+  boxShadow: "0 0 0 6px rgba(61, 90, 254, 0.18)",
 } as const;
 
 export default function HomePage() {
@@ -448,38 +441,22 @@ export default function HomePage() {
     }`;
 
   return (
-    <div className="flex-1 py-6 px-3 sm:px-6">
-      {/* 제안 1번: 전체 화면(100vw) 대신 /passport와 동일한 여권 펼침면 프레임(최대 폭 760px)에 수납 */}
-      <div className="max-w-[760px] mx-auto border-2 border-cover-navy bg-paper passport-guilloche-sheet">
-        {/* 여권 페이지 상단 헤더 (명소 색인 + 현재 범위 위경도) */}
-        <header className="px-4 sm:px-6 py-3.5 border-b border-guilloche bg-paper flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
-          <div className="flex items-baseline gap-2.5">
-            <h1 className="font-display text-xl tracking-tight text-ink-black">
-              전국 명소 색인
-            </h1>
-            <span className="font-mono text-[11px] text-ink-black/60">
-              PAGE 01
-            </span>
-          </div>
-          <span className="font-mono text-[11px] text-ink-black/70">
-            {formatDegree(viewBounds.minLat)}N - {formatDegree(viewBounds.maxLat)}N /{" "}
-            {formatDegree(viewBounds.minLng)}E - {formatDegree(viewBounds.maxLng)}E
-          </span>
-        </header>
-
-        {/* 기존 상단 보조 컨트롤 바 유지 */}
+    // 지도 페이지는 전체 폭을 쓰고, 지도가 남은 높이를 채웁니다.
+    <div className="flex-1 flex flex-col">
+      <div className="relative flex-1 flex flex-col">
+        {/* 범례 + 모의 위치 (2단계에서 개편) */}
         <div className="bg-paper border-b border-guilloche px-4 py-2 flex items-center justify-between text-xs">
           <div className="flex items-center gap-4">
             <span className="flex items-center gap-1.5 text-ink-black">
-              <span className="inline-block w-3 h-3 rounded-full bg-ink-red" />
+              <span className="inline-block w-3.5 h-3.5 rounded-full bg-[#FF4F8B] border-2 border-white shadow-sticker" />
               <span>방문한 명소</span>
             </span>
             <span className="flex items-center gap-1.5 text-ink-black/70">
-              <span className="inline-block w-3 h-3 rounded-full border border-dashed border-ink-black" />
+              <span className="inline-block w-3.5 h-3.5 rounded-full bg-white border-2 border-[#FF4F8B]" />
               <span>안 가본 명소</span>
             </span>
             <span className="flex items-center gap-1.5 text-ink-black/70">
-              <span className="inline-block w-2.5 h-2.5 rounded-full bg-cover-navy border-2 border-foil-gold" />
+              <span className="inline-block w-3 h-3 rounded-full bg-point border-2 border-white" />
               <span>내 위치</span>
             </span>
           </div>
@@ -504,8 +481,7 @@ export default function HomePage() {
           </p>
         )}
 
-        {/* 제안 1번: 고정 높이(h-[420px]) 여권 삽화형 지도 영역 + 위경도 격자 및 원형 도장 마커 도면 */}
-        <div className="relative h-[420px] w-full border-b-2 border-cover-navy overflow-hidden bg-paper">
+        <div className="relative flex-1 min-h-[420px] w-full overflow-hidden bg-paper">
           {/* Kakao Map 컨테이너 */}
           <div
             id="kakao-map"
@@ -515,28 +491,13 @@ export default function HomePage() {
           {/* 카카오 타일 미표시 시에도 빈 공간이 되지 않도록 위경도 격자와 좌표 비례 원형 도장 마커 표시 */}
           {!kakaoReady && (
             <div className="absolute inset-0 passport-guilloche-sheet">
-              <svg
-                viewBox="0 0 760 420"
-                className="w-full h-full pointer-events-none"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-              >
-                {/* 위경도 보조선 */}
-                <line x1="0" y1="105" x2="760" y2="105" stroke="#9DB8B0" strokeWidth="0.8" strokeDasharray="4 4" />
-                <line x1="0" y1="210" x2="760" y2="210" stroke="#9DB8B0" strokeWidth="0.8" strokeDasharray="4 4" />
-                <line x1="0" y1="315" x2="760" y2="315" stroke="#9DB8B0" strokeWidth="0.8" strokeDasharray="4 4" />
-                <line x1="190" y1="0" x2="190" y2="420" stroke="#9DB8B0" strokeWidth="0.8" strokeDasharray="4 4" />
-                <line x1="380" y1="0" x2="380" y2="420" stroke="#9DB8B0" strokeWidth="0.8" strokeDasharray="4 4" />
-                <line x1="570" y1="0" x2="570" y2="420" stroke="#9DB8B0" strokeWidth="0.8" strokeDasharray="4 4" />
-              </svg>
-
-              {/* 현재 범위 안의 명소만 위경도 비율 위치에 원형 도장 마커로 표시 */}
+              {/* 현재 범위 안의 명소만 위경도 비율 위치에 지역색 스티커 마커로 표시 */}
               {locations
                 .filter((loc) => isInBounds(loc, viewBounds))
                 .map((loc) => {
                   const pos = projectToPassportMap(loc.lat, loc.lng, viewBounds);
                   const visited = Boolean(visitedMap.get(loc.id));
-                  const ink = getSpotInkColor(loc.id);
+                  const color = getRegionColor(loc.region);
                   const isSelected = selectedLocation?.id === loc.id;
                   const rot = getSpotRotation(loc.id);
                   const sizeClass = isFallbackWide
@@ -557,25 +518,15 @@ export default function HomePage() {
                         left: `${pos.x}%`,
                         top: `${pos.y}%`,
                         transform: `translate(-50%, -50%) rotate(${rot}deg)`,
-                        ...(visited
-                          ? {
-                              backgroundColor: ink,
-                              color: "#E3EAE6",
-                              borderColor: "#E3EAE6",
-                              outline: isSelected ? "2px solid #0F1E3C" : `2px solid ${ink}`,
-                            }
-                          : {
-                              backgroundColor: "rgba(227, 234, 230, 0.95)",
-                              color: "#1B1B1F",
-                              borderColor: "#1B1B1F",
-                              outline: isSelected ? "2px solid #0F1E3C" : "none",
-                            }),
+                        backgroundColor: visited ? color.fill : "#FFFFFF",
+                        color: color.on,
+                        boxShadow: `inset 0 0 0 ${visited ? 0 : 2.5}px ${color.fill}, 0 2px 0 rgba(20, 25, 58, 0.12)`,
+                        outline: isSelected ? "2px solid #14193A" : "none",
+                        outlineOffset: "1px",
                       }}
-                      className={`absolute rounded-full flex flex-col items-center justify-center font-semibold leading-tight ${
+                      className={`absolute rounded-full border-[3px] border-white flex flex-col items-center justify-center font-extrabold leading-tight ${
                         isFallbackWide ? "text-[9px]" : "text-[10px]"
-                      } ${sizeClass} ${isSelected ? "z-[11]" : "z-10"} ${
-                        visited ? "border-2" : "border-2 border-dashed"
-                      }`}
+                      } ${sizeClass} ${isSelected ? "z-[11]" : "z-10"}`}
                     >
                       <span>{loc.name.slice(0, 3)}</span>
                     </button>
@@ -650,9 +601,10 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* 기존 하단 시트 구조 그대로 유지 */}
+        {/* 하단 시트: 모바일은 지도 아래에서 스프링으로 올라오고, 넓은 화면에서는 왼쪽 아래 떠 있는 카드 */}
         {selectedLocation && (
-          <section className="bg-paper px-4 py-5">
+          <section className="absolute inset-x-0 bottom-0 z-30 bg-card rounded-t-sheet border-t border-line shadow-sheet px-4 pt-3 pb-5 animate-sheet-up sm:inset-x-auto sm:left-4 sm:bottom-4 sm:w-[380px] sm:rounded-card sm:border sm:pt-5">
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line sm:hidden" aria-hidden="true" />
             <div className="max-w-[390px] sm:max-w-[520px] mx-auto space-y-4">
               <div className="flex items-start justify-between gap-3 border-b border-guilloche pb-3">
                 <div>
@@ -672,7 +624,7 @@ export default function HomePage() {
                 <button
                   type="button"
                   onClick={() => setSelectedLocation(null)}
-                  className="font-mono text-xs text-ink-black/60 px-2 py-0.5 border border-guilloche rounded-[2px]"
+                  className="shrink-0 text-xs font-semibold text-muted h-8 px-3 border border-line rounded-full"
                 >
                   닫기
                 </button>
@@ -699,7 +651,7 @@ export default function HomePage() {
                     ? `?mockLat=${selectedLocation.lat}&mockLng=${selectedLocation.lng}`
                     : ""
                 }`}
-                className="block w-full py-3 bg-cover-navy text-paper text-center text-sm font-bold rounded-[2px]"
+                className="block w-full py-3.5 bg-ink text-white text-center text-sm font-extrabold rounded-btn"
               >
                 도장 찍기
               </Link>

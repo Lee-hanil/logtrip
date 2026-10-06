@@ -26,6 +26,7 @@ import { useLocations } from "@/hooks/useLocations";
 import { getLocationName } from "@/utils/locationName";
 import { RegionTag } from "@/components/RegionTag";
 import { MAX_PHOTO_BYTES, isAcceptedPhotoType, resizePhotoToJpeg } from "@/utils/image";
+import { PageContainer } from "@/components/shell/PageContainer";
 
 // 도장 찍기 진행 단계: 사진 업로드 -> 서명 받기 -> 지갑 승인 -> 블록 확정
 type StampStep = "idle" | "uploading" | "signing" | "wallet";
@@ -466,7 +467,7 @@ export default function CheckInPage() {
   }
 
   return (
-    <div className="flex-1 py-6 px-4">
+    <PageContainer>
       {/* 체크인 트랜잭션 확정 시: 전체 화면에 도장이 위에서 쾅 찍히는 연출 */}
       {isTxConfirmed && txHash && (
         <div className="fixed inset-0 z-50 bg-paper passport-guilloche-sheet flex flex-col items-center justify-center p-6 text-center">
@@ -781,6 +782,6 @@ export default function CheckInPage() {
           </button>
         </section>
       </div>
-    </div>
+    </PageContainer>
   );
 }
