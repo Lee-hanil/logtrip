@@ -1,6 +1,6 @@
 // 카카오 로컬 API(키워드 검색)로 locations.json 좌표를 검증한다.
 // 실행: npm run verify:locations  (KAKAO_REST_KEY 환경변수 필요)
-// 300m 이상 차이 나는 명소와 검색 실패 항목만 출력한다. 키 값은 절대 출력하지 않는다.
+// 검색어에 지역명을 붙여 검색하고, 300m 이상 차이 나거나 주소가 다른 지역인 명소와 검색 실패 항목만 출력한다. 키 값은 절대 출력하지 않는다.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,37 @@ for (const envPath of [path.resolve(__dirname, "../.env"), path.resolve(__dirnam
     dotenv.config({ path: envPath });
     break;
   }
+}
+
+// 검증 전용: regions.json의 지역명 → 카카오 검색어 접두어와 주소(시·도/시) 판별 키워드
+// 여러 시·도를 묶은 지역은 접두어 없이 검색하고 주소로만 판별
+const REGION_MATCH: Record<string, { queryPrefix: string | null; addressKeywords: string[] }> = {
+  "강릉": { queryPrefix: "강릉", addressKeywords: ["강릉시"] },
+  "서울": { queryPrefix: "서울", addressKeywords: ["서울"] },
+  "경기·인천": { queryPrefix: null, addressKeywords: ["경기", "인천"] },
+  "충청": { queryPrefix: null, addressKeywords: ["충남", "충북", "충청", "대전", "세종"] },
+  "전주": { queryPrefix: "전주", addressKeywords: ["전주시"] },
+  "전남": { queryPrefix: null, addressKeywords: ["전남", "전라남도"] },
+  "경주": { queryPrefix: "경주", addressKeywords: ["경주시"] },
+  "대구": { queryPrefix: "대구", addressKeywords: ["대구"] },
+  "부산": { queryPrefix: "부산", addressKeywords: ["부산"] },
+  "경남": { queryPrefix: null, addressKeywords: ["경남", "경상남도"] },
+  "제주": { queryPrefix: "제주", addressKeywords: ["제주"] },
+};
+
+function buildQuery(loc: LocationItem): string {
+  const prefix = REGION_MATCH[loc.region]?.queryPrefix;
+  // "강릉 선교장"처럼 이름에 이미 지역명이 있으면 붙이지 않음
+  return prefix && !loc.name.startsWith(prefix) ? `${prefix} ${loc.name}` : loc.name;
+}
+
+// 주소 앞 두 토큰(시·도, 시·군·구)이 지역 키워드로 시작하는지
+function addressMatchesRegion(address: string, region: string): boolean {
+  const keywords = REGION_MATCH[region]?.addressKeywords ?? [];
+  return address
+    .split(" ")
+    .slice(0, 2)
+    .some((token) => keywords.some((k) => token.startsWith(k)));
 }
 
 interface KakaoPlace {
@@ -69,24 +100,42 @@ async function main() {
     fs.readFileSync(path.resolve(__dirname, "../data/locations.json"), "utf-8")
   );
 
+  const missingRegions = [...new Set(locations.map((l) => l.region))].filter((r) => !REGION_MATCH[r]);
+  if (missingRegions.length > 0) {
+    console.error(`REGION_MATCH에 지역이 없어요: ${missingRegions.join(", ")}. 스크립트 상단 표에 추가하세요.`);
+    process.exit(1);
+  }
+
   const mismatches: string[] = [];
   const failures: string[] = [];
 
   for (const loc of locations) {
     try {
-      const place = await searchKeyword(key, loc.name);
+      let query = buildQuery(loc);
+      let place = await searchKeyword(key, query);
+      // 지역명을 붙여 결과가 없으면 이름만으로 다시 검색
+      if (!place && query !== loc.name) {
+        query = loc.name;
+        place = await searchKeyword(key, query);
+      }
       if (!place) {
-        failures.push(`#${loc.id} ${loc.name}: 검색 결과 없음. 이름을 바꿔 직접 확인하세요.`);
+        failures.push(`#${loc.id} ${loc.name}: "${query}" 검색 결과 없음. 이름을 바꿔 직접 확인하세요.`);
         continue;
       }
       const lat = Number(place.y);
       const lng = Number(place.x);
       const distance = calculateDistanceMeters(loc.lat, loc.lng, lat, lng);
-      if (distance >= THRESHOLD_METERS) {
+      const otherPlace = !addressMatchesRegion(place.address_name, loc.region);
+      if (distance >= THRESHOLD_METERS || otherPlace) {
+        const label = otherPlace
+          ? `다른 장소로 보임 (주소가 ${loc.region} 지역이 아님)`
+          : `${Math.round(distance)}m 차이`;
         mismatches.push(
-          `#${loc.id} ${loc.name} (${loc.region}) ${Math.round(distance)}m 차이\n` +
+          `#${loc.id} ${loc.name} (${loc.region}) ${label}\n` +
+            `    검색어: "${query}"\n` +
             `    현재: ${loc.lat}, ${loc.lng}  (반경 ${loc.radiusMeter}m)\n` +
-            `    카카오: ${lat}, ${lng}  ${place.place_name} / ${place.address_name}`
+            `    카카오: ${lat}, ${lng}  ${place.place_name} / ${place.address_name}` +
+            (otherPlace ? `  (거리 ${Math.round(distance)}m)` : "")
         );
       }
     } catch (err) {
@@ -102,9 +151,9 @@ async function main() {
 
   console.log(`검사한 명소: ${locations.length}곳`);
   if (mismatches.length === 0) {
-    console.log(`${THRESHOLD_METERS}m 이상 차이 나는 명소 없음`);
+    console.log(`${THRESHOLD_METERS}m 이상 차이 나거나 다른 장소로 보이는 명소 없음`);
   } else {
-    console.log(`\n${THRESHOLD_METERS}m 이상 차이: ${mismatches.length}곳`);
+    console.log(`\n${THRESHOLD_METERS}m 이상 차이 또는 다른 장소로 보임: ${mismatches.length}곳`);
     for (const line of mismatches) console.log(line);
   }
   if (failures.length > 0) {
