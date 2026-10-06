@@ -12,7 +12,17 @@ import { type SpotView } from "@/components/map/SpotCard";
 import { useLocations } from "@/hooks/useLocations";
 import { useRegions } from "@/hooks/useRegions";
 import { calculateDistanceMeters } from "@/utils/haversine";
-import { LABEL_MAX_LEVEL, labelPriority, pickVisibleLabels } from "@/utils/mapLabels";
+import {
+  LABEL_GAP,
+  LABEL_HEIGHT,
+  LABEL_MAX_LEVEL,
+  type LabelBox,
+  labelPriority,
+  pickVisibleLabels,
+  placeLabels,
+} from "@/utils/mapLabels";
+import { SPOT_FOCUS_LEVEL, centerOnPoint, fitItems, getVisibleRect } from "@/utils/mapFit";
+import { REGION_PIN_SCALE, getPinExtent } from "@/utils/pinGeometry";
 import { CLUSTER_CALCULATOR, CLUSTER_STYLES, getPinMarker } from "@/utils/stampMarker";
 
 type Coords = { lat: number; lng: number };
@@ -29,9 +39,6 @@ const KOREA_BOUNDS: Bounds = { minLat: 33.0, maxLat: 38.7, minLng: 124.5, maxLng
 function getKoreaLevel(containerWidth: number): number {
   return containerWidth >= 640 ? 12 : 13;
 }
-
-// 지역으로 이동할 때 위쪽 칩 줄과 아래쪽 접힌 시트에 가리지 않도록 여백
-const REGION_BOUNDS_PADDING = { top: 110, right: 40, bottom: 100, left: 40 };
 
 // 카드·마커로 지도를 옮긴 직후의 idle에서는 카드 목록(화면 범위)을 다시 계산하지 않음
 const PROGRAMMATIC_MOVE_MS = 1500;
@@ -150,12 +157,14 @@ export default function HomePage() {
 
   // 지도 영역 높이 (시트 펼침 높이 계산)
   const containerRef = useRef<HTMLDivElement>(null);
+  // 칩 줄 (지역 맞춤 때 위쪽 가림 높이를 잼)
+  const chipsRef = useRef<HTMLDivElement>(null);
   const [containerHeight, setContainerHeight] = useState(0);
 
   const mapInstanceRef = useRef<any>(null);
   const clustererRef = useRef<any>(null);
   const markersRef = useRef<Map<number, MarkerEntry>>(new Map());
-  // "id:visited:selected" -> kakao.maps.MarkerImage
+  // "id:visited:selected:scale" -> kakao.maps.MarkerImage
   const markerImagesRef = useRef<Map<string, any>>(new Map());
   const myLocationOverlayRef = useRef<any>(null);
   const programmaticMoveUntilRef = useRef(0);
@@ -163,12 +172,12 @@ export default function HomePage() {
   const myCoords = isMockEnabled ? mockCoords : gpsCoords;
 
   // 스티커 핀 이미지 (조합별로 한 번만 생성)
-  const getMarkerImage = (loc: LocationItem, visited: boolean, selected: boolean) => {
+  const getMarkerImage = (loc: LocationItem, visited: boolean, selected: boolean, scale = 1) => {
     const kakao = window.kakao;
-    const key = `${loc.id}:${visited}:${selected}`;
+    const key = `${loc.id}:${visited}:${selected}:${scale}`;
     let image = markerImagesRef.current.get(key);
     if (!image) {
-      const pin = getPinMarker(loc, { visited, selected });
+      const pin = getPinMarker(loc, { visited, selected, scale });
       image = new kakao.maps.MarkerImage(pin.url, new kakao.maps.Size(pin.width, pin.height), {
         offset: new kakao.maps.Point(pin.anchorX, pin.anchorY),
       });
@@ -333,12 +342,67 @@ export default function HomePage() {
   }, []);
 
   // 라벨 겹침 처리: 줌 레벨이 충분히 가까울 때만, 화면 좌표 기준으로 겹치면 우선순위 낮은 쪽을 숨김
+  // 지역을 고르면 줌 레벨과 상관없이 그 지역 명소 라벨을 모두 보이고, 겹치면 위아래로 밀어냄
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
+  const selectedRegionRef = useRef(selectedRegion);
+  selectedRegionRef.current = selectedRegion;
   const updateLabels = useCallback(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
     const entries = Array.from(markersRef.current.entries());
+    entries.forEach(([, e]) => (e.labelEl.style.transform = ""));
+
+    const region = selectedRegionRef.current;
+    if (region !== null) {
+      const inRegion = entries.filter(([, e]) => e.loc.region === region);
+      entries.forEach(([, e]) => (e.labelEl.style.display = e.loc.region === region ? "" : "none"));
+      const projection = map.getProjection();
+      const boxes: LabelBox[] = [];
+      const pins: LabelBox[] = [];
+      const aboveOf = new Map<number, number>();
+      inRegion.forEach(([id, e]) => {
+        const point = projection.containerPointFromCoords(e.position);
+        const selected = id === selectedIdRef.current;
+        const pin = getPinExtent(selected, REGION_PIN_SCALE);
+        aboveOf.set(id, pin.above);
+        const width = e.labelEl.offsetWidth || e.loc.name.length * 11 + 18;
+        const height = e.labelEl.offsetHeight || LABEL_HEIGHT;
+        boxes.push({
+          id,
+          x: point.x - width / 2,
+          y: point.y + LABEL_GAP,
+          width,
+          height,
+          priority: labelPriority(selected, e.visited),
+        });
+        // 라벨이 다른 핀을 덮지 않도록 핀 자리도 피함
+        pins.push({
+          id: -id,
+          x: point.x - pin.halfWidth,
+          y: point.y - pin.above,
+          width: pin.halfWidth * 2,
+          height: pin.above,
+          priority: 0,
+        });
+      });
+      // 후보: 핀 아래(기본) → 핀 위 → 한 줄 더 아래 → 한 줄 더 위 → 두 줄 아래 → 두 줄 위
+      // (전주처럼 300m 안에 네 곳이 모인 지역도 겹치지 않게 두 줄까지 둠)
+      const offsets = placeLabels(
+        boxes,
+        (box) => {
+          const up = -((aboveOf.get(box.id) ?? 0) + 5 + LABEL_HEIGHT + LABEL_GAP);
+          const step = LABEL_HEIGHT + 5;
+          return [0, up, step, up - step, 2 * step, up - 2 * step];
+        },
+        pins
+      );
+      offsets.forEach((dy, id) => {
+        const e = markersRef.current.get(id);
+        if (e && dy !== 0) e.labelEl.style.transform = `translateY(${dy}px)`;
+      });
+      return;
+    }
 
     if (map.getLevel() > LABEL_MAX_LEVEL) {
       entries.forEach(([, e]) => (e.labelEl.style.display = "none"));
@@ -423,16 +487,14 @@ export default function HomePage() {
     const map = mapInstanceRef.current;
     if (!kakaoReady || !map) return;
 
-    const clusterer = clustererRef.current;
-    if (clusterer) {
-      clusterer.clear();
-    } else {
-      markersRef.current.forEach(({ marker }) => marker.setMap(null));
-    }
-    markersRef.current.forEach(({ label }) => label.setMap(null));
+    clustererRef.current?.clear();
+    markersRef.current.forEach(({ marker, label }) => {
+      marker.setMap(null);
+      label.setMap(null);
+    });
     markersRef.current = new Map();
 
-    const markers = locations.map((loc) => {
+    locations.forEach((loc) => {
       const position = new kakao.maps.LatLng(loc.lat, loc.lng);
       const visited = Boolean(visitedMap.get(loc.id));
       // 선택 강조는 아래 effect에서 이미지만 교체
@@ -461,35 +523,63 @@ export default function HomePage() {
       label.setMap(map);
 
       markersRef.current.set(loc.id, { marker, loc, visited, label, labelEl, position });
-      return marker;
     });
 
-    if (clusterer) {
-      clusterer.addMarkers(markers);
-    } else {
-      markers.forEach((marker) => marker.setMap(map));
-    }
-    updateLabels();
+    applyMembership();
+    applyStyles();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kakaoReady, locations, visitedMap, updateLabels]);
+  }, [kakaoReady, locations, visitedMap]);
 
-  // 5. 선택 상태는 마커를 다시 만들지 않고 이미지와 라벨 모양만 교체
-  useEffect(() => {
-    const kakao = window.kakao;
-    if (!kakaoReady || !kakao?.maps) return;
+  // 5. 어떤 마커를 지도에 올릴지: "전체"면 모두 클러스터러에, 지역을 고르면 그 지역만 클러스터 없이 낱개로.
+  // 다른 지역 마커는 숨김. 전환은 모션 없이 바로 바뀜
+  const applyMembership = () => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const region = selectedRegionRef.current;
+    const clusterer = clustererRef.current;
+    const entries = Array.from(markersRef.current.values());
 
+    clusterer?.clear();
+    entries.forEach(({ marker }) => marker.setMap(null));
+    if (region === null) {
+      if (clusterer) clusterer.addMarkers(entries.map(({ marker }) => marker));
+      else entries.forEach(({ marker }) => marker.setMap(map));
+    } else {
+      entries.forEach(({ marker, loc }) => {
+        if (loc.region === region) marker.setMap(map);
+      });
+    }
+  };
+
+  // 6. 선택·지역 상태는 마커를 다시 만들지 않고 이미지(선택 강조, 지역 1.25배)와 라벨 모양만 교체
+  const applyStyles = () => {
+    if (!window.kakao?.maps) return;
+    const region = selectedRegionRef.current;
     markersRef.current.forEach(({ marker, loc, visited, label, labelEl }) => {
-      const selected = loc.id === selectedId;
-      marker.setImage(getMarkerImage(loc, visited, selected));
+      const selected = loc.id === selectedIdRef.current;
+      const scale = region !== null && loc.region === region ? REGION_PIN_SCALE : 1;
+      marker.setImage(getMarkerImage(loc, visited, selected, scale));
       marker.setZIndex(selected ? 3 : 1);
       labelEl.className = selected ? LABEL_SELECTED_CLASS : LABEL_CLASS;
       label.setZIndex(selected ? 4 : 2);
     });
     updateLabels();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kakaoReady, locations, visitedMap, selectedId, updateLabels]);
+  };
 
-  // 6. 내 위치 점 오버레이 (스티커 핀과 별도로 관리)
+  useEffect(() => {
+    if (!kakaoReady) return;
+    applyMembership();
+    applyStyles();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kakaoReady, selectedRegion]);
+
+  useEffect(() => {
+    if (!kakaoReady) return;
+    applyStyles();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kakaoReady, selectedId]);
+
+  // 7. 내 위치 점 오버레이 (스티커 핀과 별도로 관리)
   useEffect(() => {
     const kakao = typeof window !== "undefined" ? window.kakao : undefined;
     const map = mapInstanceRef.current;
@@ -514,7 +604,7 @@ export default function HomePage() {
     myLocationOverlayRef.current = overlay;
   }, [kakaoReady, myCoords]);
 
-  // 7. 데모 위치를 켜거나 다른 명소로 옮기면, 그 위치가 화면 밖일 때 지도를 옮김
+  // 8. 데모 위치를 켜거나 다른 명소로 옮기면, 그 위치가 화면 밖일 때 지도를 옮김
   useEffect(() => {
     const kakao = typeof window !== "undefined" ? window.kakao : undefined;
     const map = mapInstanceRef.current;
@@ -526,13 +616,40 @@ export default function HomePage() {
     }
   }, [kakaoReady, isMockEnabled, mockCoords]);
 
-  // 카드·마커로 고른 명소로 지도를 옮김 (이때는 카드 목록을 다시 계산하지 않음)
-  const panToSpot = (loc: LocationItem) => {
+  // 지도 컨테이너 기준, 칩 줄과 시트(주어진 높이)에 가리지 않는 보이는 영역
+  const getMapRect = (sheetHeight: number) => {
+    const map = mapInstanceRef.current;
+    const node = map.getNode() as HTMLElement;
+    const containerTop = node.getBoundingClientRect().top;
+    const chipsBottom = chipsRef.current ? chipsRef.current.getBoundingClientRect().bottom - containerTop : 0;
+    const viewport = { width: node.clientWidth, height: node.clientHeight };
+    return { viewport, rect: getVisibleRect({ ...viewport, chipsBottom, sheetHeight }) };
+  };
+
+  // 시트가 이 스냅·상세 상태일 때 보이는 높이
+  const sheetHeightFor = (nextSnap: SheetSnap, hasDetail: boolean) =>
+    getSheetHeights(containerHeight, hasDetail)[nextSnap];
+
+  // 명소를 보이는 영역 가운데에 놓음 (기본 레벨 5). 시트가 가리는 만큼 지도 중심을 아래로 보정해 명소가 위로 올라옴
+  const focusSpot = (loc: LocationItem, sheetHeight: number, level = SPOT_FOCUS_LEVEL) => {
     const kakao = window.kakao;
     const map = mapInstanceRef.current;
     if (!kakaoReady || !kakao?.maps || !map) return;
     programmaticMoveUntilRef.current = Date.now() + PROGRAMMATIC_MOVE_MS;
-    map.panTo(new kakao.maps.LatLng(loc.lat, loc.lng));
+
+    const projection = map.getProjection();
+    const refLevel = map.getLevel();
+    const point = projection.containerPointFromCoords(new kakao.maps.LatLng(loc.lat, loc.lng));
+    const { viewport, rect } = getMapRect(sheetHeight);
+    const { centerX, centerY } = centerOnPoint({ point, refLevel, targetLevel: level, viewport, rect });
+    const center = projection.coordsFromContainerPoint(new kakao.maps.Point(centerX, centerY));
+
+    if (refLevel === level) {
+      map.panTo(center);
+    } else {
+      map.setLevel(level);
+      map.setCenter(center);
+    }
   };
 
   // 카드를 넘겨 가운데 온 명소 → 선택 + 지도 이동
@@ -540,33 +657,33 @@ export default function HomePage() {
     const loc = getLocation(id);
     if (!loc) return;
     setSelectedId(id);
-    panToSpot(loc);
+    focusSpot(loc, sheetHeightFor(snap, detailId !== null));
   };
 
   // 카드나 목록을 누름 → 시트 안에서 상세로
   const handleOpenDetail = (id: number) => {
     const loc = getLocation(id);
     if (!loc) return;
+    const nextSnap = snap === "collapsed" ? "middle" : snap;
     setSelectedId(id);
     setDetailId(id);
-    if (snap === "collapsed") setSnap("middle");
-    panToSpot(loc);
+    setSnap(nextSnap);
+    focusSpot(loc, sheetHeightFor(nextSnap, true));
   };
 
   // 마커나 라벨을 누름 → 선택 + 해당 카드로 스크롤 (상세가 열려 있으면 그 명소의 상세로)
   const handleMarkerClick = (id: number) => {
     const loc = getLocation(id);
     if (!loc) return;
+    const nextSnap = snap === "collapsed" ? "middle" : snap;
     setSelectedId(id);
-    // 다른 지역의 핀이면 지도는 그대로 두고 "전체"로 바꿔 카드에 나오게 함
-    if (selectedRegion !== null && loc.region !== selectedRegion) setSelectedRegion(null);
+    setSnap(nextSnap);
     if (detailId !== null) {
       setDetailId(id);
     } else {
-      if (snap === "collapsed") setSnap("middle");
       setScrollRequest((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }));
     }
-    panToSpot(loc);
+    focusSpot(loc, sheetHeightFor(nextSnap, detailId !== null));
   };
   markerClickRef.current = handleMarkerClick;
 
@@ -575,11 +692,26 @@ export default function HomePage() {
     setSnap(next);
   };
 
-  // 지역 칩: 그 지역 명소가 모두 보이게 이동 (null이면 대한민국 전체)
+  // 드래그 등으로 시트 높이가 바뀌면 지역에 다시 맞추지 않고, 선택한 명소만 레벨 그대로 보이는 영역 가운데로
+  const currentSheetHeight = sheetHeightFor(snap, detailSpot !== null);
+  const lastSheetHeightRef = useRef(currentSheetHeight);
+  useEffect(() => {
+    if (lastSheetHeightRef.current === currentSheetHeight) return;
+    lastSheetHeightRef.current = currentSheetHeight;
+    const map = mapInstanceRef.current;
+    if (!map || !selectedLocation) return;
+    focusSpot(selectedLocation, currentSheetHeight, map.getLevel());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSheetHeight]);
+
+  // 지역 칩: 그 지역 명소가 핀·라벨까지 모두 보이는 가장 가까운 레벨(5보다 가깝지 않게)로 맞춤.
+  // null이면 대한민국 전체
   const handleSelectRegion = (region: Region | null) => {
+    const nextSelectedId =
+      region && selectedLocation && selectedLocation.region !== region.name ? null : selectedId;
     setSelectedRegion(region ? region.name : null);
     setDetailId(null);
-    if (region && selectedLocation && selectedLocation.region !== region.name) setSelectedId(null);
+    setSelectedId(nextSelectedId);
 
     const kakao = window.kakao;
     const map = mapInstanceRef.current;
@@ -592,17 +724,25 @@ export default function HomePage() {
     }
 
     const spots = locationsByRegion.get(region.name) ?? [];
-    if (spots.length <= 1) {
-      // 명소가 한 곳 이하면 /regions의 중심과 레벨 사용
+    if (spots.length === 0) {
+      // 명소가 없으면 /regions의 중심과 레벨 사용
       map.setLevel(region.level);
       map.setCenter(new kakao.maps.LatLng(region.center.lat, region.center.lng));
       return;
     }
 
-    const bounds = new kakao.maps.LatLngBounds();
-    spots.forEach((loc) => bounds.extend(new kakao.maps.LatLng(loc.lat, loc.lng)));
-    const { top, right, bottom, left } = REGION_BOUNDS_PADDING;
-    map.setBounds(bounds, top, right, bottom, left);
+    const projection = map.getProjection();
+    const items = spots.map((loc) => {
+      const point = projection.containerPointFromCoords(new kakao.maps.LatLng(loc.lat, loc.lng));
+      const labelWidth = markersRef.current.get(loc.id)?.labelEl.offsetWidth || undefined;
+      return { x: point.x, y: point.y, name: loc.name, selected: loc.id === nextSelectedId, labelWidth };
+    });
+    // 상세를 닫으므로 상세가 아닌 시트 높이 기준
+    const { viewport, rect } = getMapRect(sheetHeightFor(snap, false));
+    const fit = fitItems({ items, refLevel: map.getLevel(), viewport, rect });
+    const center = projection.coordsFromContainerPoint(new kakao.maps.Point(fit.centerX, fit.centerY));
+    map.setLevel(fit.level);
+    map.setCenter(center);
   };
 
   // 내 위치 버튼
@@ -634,9 +774,6 @@ export default function HomePage() {
       ? projectToFallbackMap(myCoords.lat, myCoords.lng, fallbackBounds)
       : null;
 
-  // 우측 하단 컨트롤은 시트가 보이는 높이 바로 위에 붙음
-  const sheetHeights = getSheetHeights(containerHeight, detailSpot !== null);
-
   return (
     // 지도를 상단 바와 탭바 사이 전체에 깔고, 나머지는 위에 띄움.
     // 넓은 화면에서는 떠 있는 탭바 아래까지 지도를 깔기 위해 main의 아래 여백을 상쇄
@@ -654,12 +791,16 @@ export default function HomePage() {
       {!kakaoReady && (
         <div className="absolute inset-0 bg-bg">
           {locations
-            .filter((loc) => isInBounds(loc, fallbackBounds))
+            .filter(
+              (loc) =>
+                isInBounds(loc, fallbackBounds) && (selectedRegion === null || loc.region === selectedRegion)
+            )
             .map((loc) => {
               const pos = projectToFallbackMap(loc.lat, loc.lng, fallbackBounds);
               const pin = getPinMarker(loc, {
                 visited: Boolean(visitedMap.get(loc.id)),
                 selected: selectedId === loc.id,
+                scale: selectedRegion !== null ? REGION_PIN_SCALE : 1,
               });
               return (
                 <button
@@ -703,6 +844,7 @@ export default function HomePage() {
         onSelect={handleSelectRegion}
         progressOf={progressOf}
         overall={progressOf(null)}
+        rootRef={chipsRef}
         isConnected={isConnected}
         regionsError={regionsError}
         retryingRegions={retryingRegions}
@@ -714,7 +856,7 @@ export default function HomePage() {
         className={`absolute right-3 z-20 bottom-[calc(var(--sheet-h)+12px)] sm:bottom-28 sheet-follow ${
           snap === "expanded" ? "hidden sm:block" : ""
         }`}
-        style={{ "--sheet-h": `${sheetHeights[snap]}px` } as React.CSSProperties}
+        style={{ "--sheet-h": `${currentSheetHeight}px` } as React.CSSProperties}
       >
         <MapControls
           demoMode={DEMO_MODE}

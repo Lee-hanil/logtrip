@@ -52,3 +52,48 @@ export function pickVisibleLabels(
 
   return new Set(placed.map((box) => box.id));
 }
+
+/**
+ * 지역 선택 상태용 라벨 배치: 숨기지 않고, 겹치면 위아래 후보 위치로 밀어냅니다.
+ * offsets는 기본 위치(핀 아래) 기준 세로 이동량(px) 후보이고, 첫 번째가 기본입니다.
+ * obstacles(핀 상자 등)도 피합니다.
+ * 반환값: id -> 고른 세로 이동량. 모든 후보가 겹치면 기본 위치(0번 후보)에 둡니다.
+ */
+export function placeLabels(
+  boxes: LabelBox[],
+  offsetsOf: (box: LabelBox) => number[],
+  obstacles: LabelBox[] = [],
+  gap = 4
+): Map<number, number> {
+  const placed: LabelBox[] = [...obstacles];
+  const result = new Map<number, number>();
+  const sorted = boxes
+    .map((box, index) => ({ box, index }))
+    .sort((a, b) => b.box.priority - a.box.priority || a.index - b.index)
+    .map(({ box }) => box);
+
+  for (const box of sorted) {
+    const offsets = offsetsOf(box);
+    let chosen = offsets[0] ?? 0;
+    for (const dy of offsets) {
+      const moved = { ...box, y: box.y + dy };
+      if (!placed.some((other) => overlaps(moved, other, gap))) {
+        chosen = dy;
+        break;
+      }
+    }
+    placed.push({ ...box, y: box.y + chosen });
+    result.set(box.id, chosen);
+  }
+  return result;
+}
+
+// 라벨 크기 추정 (실제 너비를 못 잴 때와 맞춤 계산에 사용): 11px 글자 + 좌우 여백 + 테두리
+export const LABEL_HEIGHT = 22;
+// 핀 끝에서 라벨 위쪽까지 간격 (라벨 요소의 mt-1)
+export const LABEL_GAP = 4;
+export function estimateLabelWidth(name: string): number {
+  let width = 18;
+  for (const ch of name) width += ch === " " ? 3.5 : /[가-힣]/.test(ch) ? 11 : 6.5;
+  return Math.ceil(width);
+}

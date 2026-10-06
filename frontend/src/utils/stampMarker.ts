@@ -3,6 +3,7 @@
 // 핀 모양을 Marker 이미지로 그립니다. 색은 theme/regions.ts의 지역색.
 
 import { getRegionColor } from "@/theme/regions";
+import { getPinGeometry } from "@/utils/pinGeometry";
 
 const INK = "#14193A";
 
@@ -10,12 +11,6 @@ const INK = "#14193A";
 export function getSpotRotation(locationId: number): number {
   return ((locationId * 7) % 13) - 6;
 }
-
-// 핀 머리 반지름
-const PIN_RADIUS = 11;
-const PIN_SELECTED_RADIUS = 13.5;
-// 기울기, 그림자, 선택 후광이 잘리지 않도록 둘레에 남기는 여백
-const PIN_PAD = 10;
 
 export interface PinMarker {
   url: string;
@@ -31,18 +26,14 @@ export interface PinMarker {
  * 방문한 곳: 지역색 채움 + 흰 테두리 + 체크
  * 안 가본 곳: 연한 지역색 + 흰 테두리 + 안쪽 지역색 점선 링
  * 선택된 곳: 조금 크게 + 지역색 반투명 후광 (튀는 모션 없음)
+ * scale: 지역을 골랐을 때 그 지역 핀을 키우는 배율 (REGION_PIN_SCALE)
  */
 export function getPinMarker(
   loc: { id: number; region?: string },
-  { visited, selected }: { visited: boolean; selected: boolean }
+  { visited, selected, scale = 1 }: { visited: boolean; selected: boolean; scale?: number }
 ): PinMarker {
   const color = getRegionColor(loc.region);
-  const r = selected ? PIN_SELECTED_RADIUS : PIN_RADIUS;
-  const width = Math.round(2 * (r + PIN_PAD));
-  const cx = width / 2;
-  const cy = r + PIN_PAD;
-  const tipY = cy + r * 1.6;
-  const height = Math.ceil(tipY + 4);
+  const { r, width, height, cx, cy, tipY } = getPinGeometry(selected, scale);
 
   const pinPath = (dy = 0) =>
     `M ${cx} ${tipY + dy} ` +
@@ -51,7 +42,7 @@ export function getPinMarker(
     `C ${cx + r} ${cy + r * 0.55 + dy}, ${cx + r * 0.35} ${tipY - r * 0.45 + dy}, ${cx} ${tipY + dy} Z`;
 
   const halo = selected
-    ? `<circle cx="${cx}" cy="${cy}" r="${r + 6}" fill="${color.fill}" fill-opacity="0.28"/>`
+    ? `<circle cx="${cx}" cy="${cy}" r="${r + 6 * scale}" fill="${color.fill}" fill-opacity="0.28"/>`
     : "";
 
   const shadow = `<path d="${pinPath(1.5)}" fill="${INK}" fill-opacity="0.16"/>`;

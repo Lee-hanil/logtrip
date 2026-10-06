@@ -22,6 +22,7 @@ export function RegionChips({
   regionsError,
   retryingRegions,
   onRetryRegions,
+  rootRef,
 }: {
   regions: Region[];
   selectedRegion: string | null;
@@ -32,6 +33,8 @@ export function RegionChips({
   regionsError: boolean;
   retryingRegions: boolean;
   onRetryRegions: () => void;
+  // 지도 맞춤 계산에서 칩 줄 아래 끝을 재기 위한 ref
+  rootRef?: React.Ref<HTMLDivElement>;
 }) {
   const formatChip = ({ visited, total }: ChipProgress) =>
     isConnected ? `${visited}/${total}` : `${total}곳`;
@@ -39,7 +42,7 @@ export function RegionChips({
   const ratio = overall.total > 0 ? overall.visited / overall.total : 0;
 
   return (
-    <div className="absolute top-0 inset-x-0 z-20 pt-3 space-y-2 pointer-events-none">
+    <div ref={rootRef} className="absolute top-0 inset-x-0 z-20 pt-3 space-y-2 pointer-events-none">
       {/* 전체 진행 바 */}
       <div className="px-3">
         <div className="pointer-events-auto inline-flex items-center gap-2.5 h-7 pl-3 pr-3.5 rounded-full bg-card border border-line text-xs">
