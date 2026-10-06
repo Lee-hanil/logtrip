@@ -14,7 +14,10 @@ import {
 } from "@/types";
 import { TRAVEL_LOG_ADDRESS, TRAVEL_LOG_ABI } from "@/config/contract";
 import { PassportStamp } from "@/components/PassportStamp";
+import { RegionTag } from "@/components/RegionTag";
+import { useLocations } from "@/hooks/useLocations";
 import { BACKEND_URL, fetchPartners, latestVisitByLocation } from "@/utils/benefits";
+import { getLocationName } from "@/utils/locationName";
 
 const REJECT_TITLES: Record<BenefitRejectReason, string> = {
   NOT_VISITED: "방문 기록 없음",
@@ -83,6 +86,9 @@ export default function BenefitDetailPage() {
   const [rejected, setRejected] = useState<BenefitRejected | null>(null);
   const [clientError, setClientError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // 연결 명소의 지역 표시용 (실패해도 혜택 인증은 그대로 진행)
+  const { getLocation } = useLocations();
 
   useEffect(() => {
     fetchPartners()
@@ -206,7 +212,8 @@ export default function BenefitDetailPage() {
     );
   }
 
-  const locationName = partner.locationName ?? `명소 ${partner.locationId}`;
+  const locationName = getLocationName(partner.locationName, partner.locationId);
+  const region = getLocation(partner.locationId)?.region;
   const isBusy = step !== "idle";
   const busyLabel =
     step === "challenge" ? "인증 메시지 받는 중" : step === "signing" ? "지갑에서 서명하세요" : "방문 기록 확인 중";
@@ -219,8 +226,9 @@ export default function BenefitDetailPage() {
             <Link href="/benefits" className="text-ink-black/70 underline underline-offset-4">
               제휴업체 목록
             </Link>
-            <span className="font-mono text-xs text-ink-black/70">
+            <span className="flex items-center gap-1.5 font-mono text-xs text-ink-black/70">
               {partner.category} · {locationName}
+              <RegionTag region={region} />
             </span>
           </div>
           <h1 className="font-display text-3xl tracking-tight text-ink-black">{partner.name}</h1>

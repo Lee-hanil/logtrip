@@ -17,6 +17,7 @@ import { LocationsStatus } from "@/components/LocationsStatus";
 import { useLocations } from "@/hooks/useLocations";
 import { getPhotoUrl } from "@/utils/ipfs";
 import { getLocationName } from "@/utils/locationName";
+import { RegionTag } from "@/components/RegionTag";
 
 export interface FeedVisitItem {
   id: string;
@@ -293,9 +294,12 @@ export default function LocationFeedPage() {
               />
             ) : (
               <div className="space-y-1.5">
-                <h1 className="font-display text-3xl sm:text-4xl tracking-tight text-ink-black">
-                  {locationName}
-                </h1>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <h1 className="font-display text-3xl sm:text-4xl tracking-tight text-ink-black">
+                    {locationName}
+                  </h1>
+                  <RegionTag region={location?.region} />
+                </div>
                 {location?.description && (
                   <p className="text-xs text-ink-black/80 max-w-[40ch] leading-relaxed">
                     {location.description}

@@ -24,6 +24,7 @@ import { PastedPhoto } from "@/components/PastedPhoto";
 import { LocationsStatus } from "@/components/LocationsStatus";
 import { useLocations } from "@/hooks/useLocations";
 import { getLocationName } from "@/utils/locationName";
+import { RegionTag } from "@/components/RegionTag";
 import { MAX_PHOTO_BYTES, isAcceptedPhotoType, resizePhotoToJpeg } from "@/utils/image";
 
 // 도장 찍기 진행 단계: 사진 업로드 -> 서명 받기 -> 지갑 승인 -> 블록 확정
@@ -526,9 +527,12 @@ export default function CheckInPage() {
           </div>
 
           <div>
-            <h1 className="font-display text-3xl tracking-tight text-ink-black">
-              {location.name}
-            </h1>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h1 className="font-display text-3xl tracking-tight text-ink-black">
+                {location.name}
+              </h1>
+              <RegionTag region={location.region} />
+            </div>
             <p className="text-xs text-ink-black/80 mt-1 max-w-[40ch] leading-relaxed">
               {location.description}
             </p>
