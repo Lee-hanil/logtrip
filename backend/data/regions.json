@@ -1,5 +1,5 @@
 [
-  { "name": "강릉", "center": { "lat": 37.75, "lng": 128.955 }, "level": 9 },
+  { "name": "강원", "center": { "lat": 37.93, "lng": 128.2 }, "level": 11 },
   { "name": "서울", "center": { "lat": 37.567, "lng": 126.993 }, "level": 6 },
   { "name": "경기·인천", "center": { "lat": 37.385, "lng": 126.9 }, "level": 10 },
   { "name": "충청", "center": { "lat": 36.64, "lng": 127.63 }, "level": 11 },

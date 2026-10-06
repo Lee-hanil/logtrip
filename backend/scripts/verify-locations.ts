@@ -24,7 +24,7 @@ for (const envPath of [path.resolve(__dirname, "../.env"), path.resolve(__dirnam
 // 검증 전용: regions.json의 지역명 → 카카오 검색어 접두어와 주소(시·도/시) 판별 키워드
 // 여러 시·도를 묶은 지역은 접두어 없이 검색하고 주소로만 판별
 const REGION_MATCH: Record<string, { queryPrefix: string | null; addressKeywords: string[] }> = {
-  "강릉": { queryPrefix: "강릉", addressKeywords: ["강릉시"] },
+  "강원": { queryPrefix: null, addressKeywords: ["강원"] },
   "서울": { queryPrefix: "서울", addressKeywords: ["서울"] },
   "경기·인천": { queryPrefix: null, addressKeywords: ["경기", "인천"] },
   "충청": { queryPrefix: null, addressKeywords: ["충남", "충북", "충청", "대전", "세종"] },

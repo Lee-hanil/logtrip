@@ -47,10 +47,10 @@ describe("제휴업체 혜택 검증 API", () => {
       .send({ address, partnerId: PARTNER_ID, signature });
   }
 
-  it("GET /partners - 제휴업체 13곳과 연결된 명소 이름을 반환", async () => {
+  it("GET /partners - 제휴업체 11곳과 연결된 명소 이름을 반환", async () => {
     const res = await request(app).get("/partners");
     assert.equal(res.status, 200);
-    assert.equal(res.body.length, 13);
+    assert.equal(res.body.length, 11);
     for (const p of res.body) {
       assert.equal(typeof p.locationName, "string");
     }

@@ -41,8 +41,8 @@ describe("Backend + Smart Contract Integration Test", async () => {
       const locRes = await fetch(`${baseUrl}/locations`);
       assert.equal(locRes.status, 200);
       const locations = await locRes.json();
-      assert.equal(locations.length, 47);
-      assert.equal(locations.find((l: any) => l.id === 1)?.region, "강릉");
+      assert.equal(locations.length, 44);
+      assert.equal(locations.find((l: any) => l.id === 1)?.region, "강원");
 
       // 4. POST /verify-visit - 허용 반경(경포해변 lat: 37.8055, lng: 128.9078) 요청
       const verifyRes = await fetch(`${baseUrl}/verify-visit`, {

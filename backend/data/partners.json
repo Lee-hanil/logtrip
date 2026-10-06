@@ -7,20 +7,6 @@
     "benefit": "순두부 전골 주문 시 감자전 1장 무료"
   },
   {
-    "id": "jeongdongjin-sunrise-house",
-    "name": "정동진 해돋이 게스트하우스",
-    "category": "숙박",
-    "locationId": 3,
-    "benefit": "1박 숙박비 10% 할인 + 조식 무료"
-  },
-  {
-    "id": "jungang-dakgangjeong",
-    "name": "중앙시장 바삭 닭강정",
-    "category": "식당",
-    "locationId": 7,
-    "benefit": "닭강정 중자 구매 시 음료 1병 증정"
-  },
-  {
     "id": "bukchon-hanok-stay",
     "name": "북촌 골목 한옥스테이",
     "category": "숙박",

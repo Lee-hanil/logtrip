@@ -3,15 +3,13 @@ import { describe, it } from "node:test";
 import { loadData } from "../src/data.js";
 
 // 온체인 locationId와 연결된 기존 명소: 값이 바뀌면 기존 도장이 어긋남
-const ORIGINAL_LOCATIONS = [
-  { id: 1, name: "경포해변", lat: 37.8055, lng: 128.9078, radiusMeter: 100 },
-  { id: 2, name: "안목해변 커피거리", lat: 37.7718, lng: 128.9482, radiusMeter: 100 },
-  { id: 3, name: "정동진역", lat: 37.6918, lng: 129.0325, radiusMeter: 100 },
-  { id: 4, name: "오죽헌", lat: 37.7792, lng: 128.8797, radiusMeter: 100 },
-  { id: 5, name: "강릉 선교장", lat: 37.7865, lng: 128.8872, radiusMeter: 100 },
-  { id: 6, name: "하슬라아트월드", lat: 37.7081, lng: 129.0116, radiusMeter: 100 },
-  { id: 7, name: "강릉 중앙시장", lat: 37.754, lng: 128.8988, radiusMeter: 100 },
-];
+const GYEONGPO = { id: 1, name: "경포해변", lat: 37.8055, lng: 128.9078, radiusMeter: 100 };
+
+// 강원 개편 때 목록에서 뺀 옛 강릉 명소. 기존 도장이 다른 명소로 보이지 않게 id를 재사용하지 않음
+const RETIRED_IDS = [2, 3, 4, 5, 6, 7];
+
+// 강원 개편 때 추가한 명소 (지역 순서상 강원이지만 id는 기존 최대값 뒤)
+const GANGWON_ADDED_IDS = [48, 49, 50];
 
 describe("data 파일 무결성", () => {
   const { locations, regions, partners } = loadData();
@@ -32,36 +30,45 @@ describe("data 파일 무결성", () => {
     }
   });
 
-  it("기존 명소(1~7)의 이름, 좌표, 반경이 그대로이고 region은 강릉", () => {
-    for (const original of ORIGINAL_LOCATIONS) {
-      const loc = locations.find((l) => l.id === original.id);
-      assert.ok(loc, `id ${original.id} 없음`);
-      assert.deepEqual(
-        { id: loc.id, name: loc.name, lat: loc.lat, lng: loc.lng, radiusMeter: loc.radiusMeter },
-        original
-      );
-      assert.equal(loc.region, "강릉");
+  it("경포해변(1)의 이름, 좌표, 반경이 그대로이고 region은 강원", () => {
+    const loc = locations.find((l) => l.id === GYEONGPO.id);
+    assert.ok(loc, "id 1 없음");
+    assert.deepEqual(
+      { id: loc.id, name: loc.name, lat: loc.lat, lng: loc.lng, radiusMeter: loc.radiusMeter },
+      GYEONGPO
+    );
+    assert.equal(loc.region, "강원");
+  });
+
+  it("뺀 옛 강릉 명소 id(2~7)는 재사용하지 않음", () => {
+    for (const id of RETIRED_IDS) {
+      assert.ok(!locations.some((l) => l.id === id), `id ${id}가 다시 쓰임`);
     }
   });
 
-  it("새 명소는 기존 최대 id 뒤로 지역별 4곳씩 연속 번호", () => {
-    const added = locations.filter((l) => l.id > ORIGINAL_LOCATIONS.length);
+  it("강원은 1 + 추가 명소 3곳, 나머지 지역은 8부터 지역별 4곳씩 연속 번호", () => {
     assert.deepEqual(
-      added.map((l) => l.id),
-      added.map((_, i) => ORIGINAL_LOCATIONS.length + 1 + i)
+      locations.filter((l) => l.region === "강원").map((l) => l.id),
+      [GYEONGPO.id, ...GANGWON_ADDED_IDS]
     );
-    // regions.json 순서(강릉 제외)대로 4개 단위
+
+    const rest = locations.filter((l) => l.region !== "강원");
+    assert.deepEqual(
+      rest.map((l) => l.id),
+      rest.map((_, i) => 8 + i)
+    );
+    // regions.json 순서(강원 제외)대로 4개 단위
     regionNames.slice(1).forEach((name, i) => {
       assert.deepEqual(
-        added.slice(i * 4, i * 4 + 4).map((l) => l.region),
+        rest.slice(i * 4, i * 4 + 4).map((l) => l.region),
         [name, name, name, name]
       );
     });
-    assert.equal(added.length, (regionNames.length - 1) * 4);
+    assert.equal(rest.length, (regionNames.length - 1) * 4);
   });
 
   it("새 명소 반경은 100~300m", () => {
-    for (const loc of locations.filter((l) => l.id > ORIGINAL_LOCATIONS.length)) {
+    for (const loc of locations.filter((l) => l.id !== GYEONGPO.id)) {
       assert.ok(loc.radiusMeter >= 100 && loc.radiusMeter <= 300, `id ${loc.id}: ${loc.radiusMeter}`);
     }
   });

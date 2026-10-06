@@ -22,7 +22,7 @@ describe("GPS Verification Backend API", () => {
 
     assert.equal(res.status, 200);
     assert.ok(Array.isArray(res.body));
-    assert.equal(res.body.length, 47);
+    assert.equal(res.body.length, 44);
     for (const loc of res.body) {
       assert.equal(typeof loc.region, "string");
     }
@@ -31,7 +31,7 @@ describe("GPS Verification Backend API", () => {
     const gyeongpo = res.body.find((l: any) => l.id === 1);
     assert.ok(gyeongpo);
     assert.equal(gyeongpo.name, "경포해변");
-    assert.equal(gyeongpo.region, "강릉");
+    assert.equal(gyeongpo.region, "강원");
     assert.equal(gyeongpo.radiusMeter, 100);
     assert.equal(typeof gyeongpo.lat, "number");
     assert.equal(typeof gyeongpo.lng, "number");
@@ -43,14 +43,13 @@ describe("GPS Verification Backend API", () => {
     assert.equal(res.status, 200);
     assert.deepEqual(
       res.body.map((r: any) => r.name),
-      ["강릉", "서울", "경기·인천", "충청", "전주", "전남", "경주", "대구", "부산", "경남", "제주"]
+      ["강원", "서울", "경기·인천", "충청", "전주", "전남", "경주", "대구", "부산", "경남", "제주"]
     );
-    assert.equal(res.body[0].locationCount, 7);
-    for (const region of res.body.slice(1)) {
+    for (const region of res.body) {
       assert.equal(region.locationCount, 4);
     }
     const total = res.body.reduce((sum: number, r: any) => sum + r.locationCount, 0);
-    assert.equal(total, 47);
+    assert.equal(total, 44);
     for (const region of res.body) {
       assert.equal(typeof region.center.lat, "number");
       assert.equal(typeof region.center.lng, "number");
