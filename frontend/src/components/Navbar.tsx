@@ -42,8 +42,19 @@ export function Navbar() {
           LogTrip
         </Link>
 
-        {/* 우측: "내 여권" 링크와 지갑 연결 상태만 표시 */}
+        {/* 우측: "내 여권"·"혜택" 링크와 지갑 연결 상태만 표시 */}
         <div className="flex items-center gap-4">
+          <Link
+            href="/benefits"
+            className={`text-xs font-semibold pb-0.5 border-b ${
+              pathname?.startsWith("/benefits")
+                ? "border-foil-gold text-foil-gold"
+                : "border-transparent text-paper"
+            }`}
+          >
+            혜택
+          </Link>
+
           <Link
             href="/passport"
             className={`text-xs font-semibold pb-0.5 border-b ${

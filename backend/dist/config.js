@@ -40,4 +40,6 @@ export const config = {
     signerPrivateKey: (process.env.SIGNER_PRIVATE_KEY || ""),
     contractAddress: (process.env.CONTRACT_ADDRESS || defaultContractAddress),
     chainId: Number(process.env.CHAIN_ID) || defaultChainId,
+    // 혜택 검증 시 hasVisited 조회용 Sepolia RPC
+    rpcUrl: process.env.RPC_URL || "https://ethereum-sepolia-rpc.publicnode.com",
 };

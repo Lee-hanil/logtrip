@@ -4,18 +4,41 @@ import { fileURLToPath } from "node:url";
 import express, { type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
-import { isAddress, type Hex } from "viem";
+import { isAddress, isHex, verifyMessage, type Hex } from "viem";
 
 import { config } from "./config.js";
-import { type LocationItem, type VerifyVisitRequest } from "./types.js";
+import {
+  type BenefitRejectReason,
+  type BenefitVerifyRequest,
+  type LocationItem,
+  type PartnerItem,
+  type VerifyVisitRequest,
+} from "./types.js";
 import { calculateDistanceMeters } from "./utils/haversine.js";
 import { createVisitSignature, generateNonce } from "./services/signer.js";
+import { createHasVisitedReader, type HasVisitedFn } from "./services/chain.js";
+import { CODE_TTL_MS, createBenefitStore, generateBenefitCode } from "./services/benefits.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export function createApp(customConfig?: Partial<typeof config>) {
+export interface AppDeps {
+  // 테스트에서 RPC 대신 주입하는 hasVisited 조회 함수
+  hasVisited?: HasVisitedFn;
+  // 테스트에서 만료/날짜 변경을 재현하기 위한 시계 (ms)
+  now?: () => number;
+}
+
+export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps = {}) {
   const activeConfig = { ...config, ...customConfig };
+  const now = deps.now ?? (() => Date.now());
+  const hasVisited =
+    deps.hasVisited ??
+    createHasVisitedReader({
+      rpcUrl: activeConfig.rpcUrl,
+      contractAddress: activeConfig.contractAddress,
+    });
+  const benefitStore = createBenefitStore();
   const app = express();
 
   // JSON 파싱 미들웨어
@@ -125,6 +148,136 @@ export function createApp(customConfig?: Partial<typeof config>) {
       return res.status(500).json({ error: "서명 발급 중 서버 내부 오류가 발생했습니다." });
     }
   });
+
+  // partners.json 로드
+  const partnersFilePath = path.resolve(__dirname, "../data/partners.json");
+  const partners: PartnerItem[] = JSON.parse(fs.readFileSync(partnersFilePath, "utf-8"));
+
+  const rejectBenefit = (
+    res: Response,
+    status: number,
+    reason: BenefitRejectReason,
+    error: string,
+    extra: Record<string, unknown> = {}
+  ) => res.status(status).json({ approved: false, reason, error, ...extra });
+
+  // 3. GET /partners - 제휴업체 목록 조회 (연결된 명소 이름 포함)
+  app.get("/partners", (_req: Request, res: Response) => {
+    res.json(
+      partners.map((partner) => ({
+        ...partner,
+        locationName: locations.find((loc) => loc.id === partner.locationId)?.name ?? null,
+      }))
+    );
+  });
+
+  // 4. GET /benefits/challenge - 지갑 서명용 일회용 메시지 발급
+  app.get("/benefits/challenge", (req: Request, res: Response) => {
+    const address = String(req.query.address ?? "");
+    const partnerId = String(req.query.partnerId ?? "");
+
+    if (!isAddress(address)) {
+      return res.status(400).json({ error: "유효한 지갑 주소(address)가 필요합니다." });
+    }
+    const partner = partners.find((p) => p.id === partnerId);
+    if (!partner) {
+      return res.status(404).json({ error: `해당 partnerId(${partnerId})를 찾을 수 없습니다.` });
+    }
+
+    const challenge = benefitStore.issueChallenge(partner, address, now());
+    return res.json({
+      message: challenge.message,
+      nonce: challenge.nonce,
+      expiresAt: challenge.expiresAt,
+    });
+  });
+
+  // 5. POST /benefits/verify - 지갑 서명 확인 + 온체인 방문 기록 조회 후 혜택 승인
+  app.post(
+    "/benefits/verify",
+    async (req: Request<{}, {}, BenefitVerifyRequest>, res: Response) => {
+      const { address, partnerId, signature } = req.body ?? {};
+
+      if (!address || !isAddress(address)) {
+        return res.status(400).json({ error: "유효한 지갑 주소(address)가 필요합니다." });
+      }
+      if (!signature || !isHex(signature)) {
+        return res.status(400).json({ error: "지갑 서명(signature)이 필요합니다." });
+      }
+      const partner = partners.find((p) => p.id === partnerId);
+      if (!partner) {
+        return res.status(404).json({ error: `해당 partnerId(${partnerId})를 찾을 수 없습니다.` });
+      }
+
+      const challenge = benefitStore.getChallenge(address, partner.id);
+      if (!challenge) {
+        return rejectBenefit(res, 404, "CHALLENGE_NOT_FOUND",
+          "발급된 인증 메시지가 없어요. '혜택 받기'를 다시 누르세요.");
+      }
+      if (challenge.used) {
+        return rejectBenefit(res, 409, "NONCE_USED",
+          "이미 사용한 인증 메시지예요. '혜택 받기'를 다시 눌러 새로 받으세요.");
+      }
+      if (now() > challenge.expiresAt) {
+        return rejectBenefit(res, 410, "EXPIRED",
+          "인증 메시지의 유효시간 5분이 지났어요. '혜택 받기'를 다시 누르세요.");
+      }
+
+      let signatureValid = false;
+      try {
+        signatureValid = await verifyMessage({
+          address,
+          message: challenge.message,
+          signature,
+        });
+      } catch {
+        signatureValid = false;
+      }
+      if (!signatureValid) {
+        return rejectBenefit(res, 401, "SIGNATURE_MISMATCH",
+          "서명한 지갑과 요청한 지갑 주소가 달라요. 같은 지갑으로 다시 서명하세요.");
+      }
+
+      // 서명이 확인된 메시지는 결과와 관계없이 일회용으로 소진
+      challenge.used = true;
+
+      if (benefitStore.hasRedeemedToday(address, partner.id, now())) {
+        return rejectBenefit(res, 429, "DAILY_LIMIT",
+          "오늘 이 업체 혜택을 이미 받았어요. 내일 다시 받을 수 있어요.");
+      }
+
+      let visited: boolean;
+      try {
+        visited = await hasVisited(address, partner.locationId);
+      } catch (err) {
+        console.error("[benefits/verify hasVisited error]:", err);
+        return rejectBenefit(res, 502, "CHAIN_UNAVAILABLE",
+          "방문 기록을 조회하지 못했어요. 잠시 후 '혜택 받기'를 다시 누르세요.");
+      }
+
+      const locationName =
+        locations.find((loc) => loc.id === partner.locationId)?.name ?? `명소 ${partner.locationId}`;
+      if (!visited) {
+        return rejectBenefit(res, 403, "NOT_VISITED",
+          `${locationName} 방문 기록이 없어요. 먼저 체크인해서 도장을 받으세요.`,
+          { locationId: partner.locationId });
+      }
+
+      // RPC 조회 중 다른 요청이 먼저 승인됐을 수 있으므로 한 번 더 확인
+      if (benefitStore.hasRedeemedToday(address, partner.id, now())) {
+        return rejectBenefit(res, 429, "DAILY_LIMIT",
+          "오늘 이 업체 혜택을 이미 받았어요. 내일 다시 받을 수 있어요.");
+      }
+      benefitStore.markRedeemed(address, partner.id, now());
+
+      return res.json({
+        approved: true,
+        code: generateBenefitCode(),
+        expiresAt: now() + CODE_TTL_MS,
+        partner: { ...partner, locationName },
+      });
+    }
+  );
 
   // 에러 핸들러
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

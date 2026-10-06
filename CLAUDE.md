@@ -59,6 +59,18 @@ No frontend tests exist.
 4. **On-chain write**: the user's wallet calls `recordVisit(locationId, photoIPFS, memo, nonce, deadline, signature)`. Nonces are per-user (`isNonceUsed[user][nonce]`). The contract does not block repeat visits to the same location.
 5. **Reads**: the passport page uses `getVisits` / `hasVisited`. The feed (`feed/[id]`) is public (anyone can read it, wallet or not); `hasVisited` only changes the CTA label. A feed post *is* the check-in memo: the only way to add one is a `recordVisit` that passed GPS verification and the backend signature. There is no separate feed-post storage, by decision. The feed scans `VisitRecorded` events with `getLogs` over a separate public RPC (`NEXT_PUBLIC_LOGS_RPC_URL`, default publicnode), starting from `NEXT_PUBLIC_DEPLOY_BLOCK` or `DEPLOYMENT_BLOCK` in `frontend/src/config/contract.ts`, with a module-level per-location cache.
 
+## Architecture: partner benefit verification
+
+Visitors claim on-site perks at partner shops by proving a visit. Nothing is burned or transferred; the visit record stays as is. No contract changes are involved.
+
+1. **Partners** live in `backend/data/partners.json` (`id` slug, `name`, `category`, linked `locationId`, `benefit`). `GET /partners` adds `locationName`.
+2. `GET /benefits/challenge?address=&partnerId=` issues a one-time message (128-bit hex nonce, 5-minute expiry). Only the latest challenge per (address, partner) is kept.
+3. `POST /benefits/verify {address, partnerId, signature}` checks, in order: challenge exists (404 `CHALLENGE_NOT_FOUND`), not used (409 `NONCE_USED`), not expired (410 `EXPIRED`), viem `verifyMessage` (401 `SIGNATURE_MISMATCH`). It then consumes the nonce whatever happens next, then checks the daily limit (429 `DAILY_LIMIT`) and on-chain `hasVisited` via `readContract` (403 `NOT_VISITED`, or 502 `CHAIN_UNAVAILABLE` on RPC failure). On success it returns `{approved: true, code (6 digits), expiresAt (ms, +10 min), partner}`; on failure, `{approved: false, reason, error}`.
+4. **Limit:** one approval per wallet per partner per KST calendar day.
+5. **State is in memory only** (`backend/src/services/benefits.ts`): challenges, used nonces, and daily redemptions **reset when the server restarts**. This is fine for the demo; use persistent storage for real use.
+6. `hasVisited` reads go through `RPC_URL` (default: publicnode Sepolia). Tests inject `hasVisited` and a `now()` clock via `createApp(config, deps)` (see `backend/test/benefits.test.ts`).
+7. **Frontend:** `/benefits` lists partners with the wallet's visit status from `getVisits`. `/benefits/[partnerId]` runs challenge → `useSignMessage` → verify, then shows the ticket screen. The approved ticket is kept in `sessionStorage` until it expires.
+
 The backend signer address (`0xCb94…3a23`) is set at deploy via Ignition parameters and is changeable with the owner-only `setSigner`. `SIGNER_PRIVATE_KEY` in the backend env must match it.
 
 ## Shared contract metadata
@@ -72,6 +84,7 @@ After changing the contract ABI: compile, redeploy, `npm run export:shared`, and
 ## Config gotchas
 
 - Backend env loading order: `backend/.env`, then the repo-root `.env`. Tests bypass env by passing overrides to `createApp(customConfig)`.
+- Backend `RPC_URL` (Sepolia) is used only for the benefit `hasVisited` check; it falls back to `https://ethereum-sepolia-rpc.publicnode.com`.
 - Backend contract address/chainId precedence: `CONTRACT_ADDRESS` / `CHAIN_ID` env, then `shared/TravelLog.json`, then the hardcoded fallback `0x5cc7…2771` / 11155111 in `backend/src/config.ts`.
 - Frontend uses only the injected MetaMask connector on Sepolia. The Kakao Maps SDK loads in `layout.tsx` only when `NEXT_PUBLIC_KAKAO_KEY` is set.
 - Haversine is duplicated in `backend/src/utils/haversine.ts` (authoritative) and `frontend/src/utils/haversine.ts` (UI distance display only).
