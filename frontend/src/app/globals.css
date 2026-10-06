@@ -23,18 +23,6 @@ body {
   font-feature-settings: "ss06";
 }
 
-/* 이전 디자인 호환: 페이지 개편(2·3단계)에서 제거합니다. 서체는 Pretendard 하나만 씁니다. */
-.font-display {
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-.font-mono {
-  font-variant-numeric: tabular-nums;
-}
-.passport-guilloche-sheet {
-  background-color: var(--card);
-}
-
 @layer components {
   /* 스티커: 두꺼운 흰 테두리 + 약간의 기울기(--tilt) + 짧은 그림자 */
   .sticker {
@@ -42,20 +30,6 @@ body {
     transform: rotate(var(--tilt, 0deg));
     box-shadow: 0 2px 0 rgba(20, 25, 58, 0.12), 0 4px 10px rgba(20, 25, 58, 0.06);
   }
-}
-
-/* 사진도 스티커처럼 흰 테두리로 붙임 (테이프 장식 없음) */
-.pasted-photo {
-  background-color: #FFFFFF;
-  padding: 5px;
-  border-radius: 14px;
-  box-shadow: 0 2px 0 rgba(20, 25, 58, 0.1), 0 4px 10px rgba(20, 25, 58, 0.05);
-}
-.pasted-photo img {
-  border-radius: 10px;
-}
-.pasted-photo-tape {
-  display: none;
 }
 
 /* 모션은 세 가지뿐: 하단 시트 스프링, 도장 쾅, 여권 표지 열림 */

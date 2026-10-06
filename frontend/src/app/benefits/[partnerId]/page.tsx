@@ -1,23 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { useAccount, useConnect, useReadContract, useSignMessage } from "wagmi";
+import { useAccount, useConnect, useSignMessage } from "wagmi";
 import {
   type BenefitApproved,
   type BenefitChallenge,
   type BenefitRejected,
   type BenefitRejectReason,
   type Partner,
-  type Visit,
 } from "@/types";
-import { TRAVEL_LOG_ADDRESS, TRAVEL_LOG_ABI } from "@/config/contract";
 import { PassportStamp } from "@/components/PassportStamp";
+import { LocationsStatus } from "@/components/LocationsStatus";
 import { RegionTag } from "@/components/RegionTag";
 import { useLocations } from "@/hooks/useLocations";
-import { BACKEND_URL, fetchPartners, latestVisitByLocation } from "@/utils/benefits";
-import { getLocationName } from "@/utils/locationName";
+import { useMyVisits } from "@/hooks/useMyVisits";
+import { getRegionColor } from "@/theme/regions";
+import { BACKEND_URL, fetchPartners } from "@/utils/benefits";
 import { PageContainer } from "@/components/shell/PageContainer";
 
 const REJECT_TITLES: Record<BenefitRejectReason, string> = {
@@ -88,8 +88,15 @@ export default function BenefitDetailPage() {
   const [clientError, setClientError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // 연결 명소의 지역 표시용 (실패해도 혜택 인증은 그대로 진행)
-  const { getLocation } = useLocations();
+  // 연결 명소가 /locations에 없으면 받을 수 없는 혜택으로 보여줌
+  const {
+    getLocation,
+    isLoading: loadingLocations,
+    isError: locationsError,
+    isRetrying: retryingLocations,
+    retry: retryLocations,
+  } = useLocations();
+  const my = useMyVisits();
 
   useEffect(() => {
     fetchPartners()
@@ -115,23 +122,8 @@ export default function BenefitDetailPage() {
     return () => clearInterval(timer);
   }, [approved]);
 
-  const { data: rawVisits } = useReadContract({
-    address: TRAVEL_LOG_ADDRESS,
-    abi: TRAVEL_LOG_ABI,
-    functionName: "getVisits",
-    args: address ? [address] : undefined,
-    query: {
-      enabled: Boolean(isConnected && address),
-    },
-  });
-
-  const visitTimestamp = useMemo(
-    () =>
-      partner
-        ? latestVisitByLocation(rawVisits as Visit[] | undefined).get(partner.locationId)
-        : undefined,
-    [rawVisits, partner]
-  );
+  // 티켓 도장 날짜: 이 명소의 가장 최근 방문
+  const visitTimestamp = partner ? my.stampByLocation.get(partner.locationId)?.latest.timestamp : undefined;
 
   const handleClaim = async () => {
     if (!address || !partner) return;
@@ -156,8 +148,8 @@ export default function BenefitDetailPage() {
       } catch (err) {
         setClientError(
           isUserRejection(err)
-            ? "지갑에서 서명을 취소했어요. '혜택 받기'를 다시 누르고 서명하세요."
-            : "지갑 서명을 받지 못했어요. 지갑 연결을 확인하고 다시 누르세요."
+            ? "지갑에서 서명을 취소했어요. 혜택 받기를 다시 누르고 서명해 주세요."
+            : "지갑 서명을 받지 못했어요. 지갑 연결을 확인하고 다시 눌러 주세요."
         );
         return;
       }
@@ -181,217 +173,210 @@ export default function BenefitDetailPage() {
         setClientError(body.error || `혜택 확인에 실패했어요. (${verifyRes.status})`);
       }
     } catch {
-      setClientError("서버에 연결하지 못했어요. 백엔드 서버가 켜져 있는지 확인하고 다시 누르세요.");
+      setClientError("서버에 연결하지 못했어요. 백엔드 서버가 켜져 있는지 확인하고 다시 눌러 주세요.");
     } finally {
       setStep("idle");
     }
   };
 
-  if (partnerState === "loading") {
+  const notice = (title: string, body: string) => (
+    <PageContainer>
+      <div className="rounded-card bg-card border border-line p-8 text-center space-y-4">
+        <p className="text-base font-extrabold text-ink">{title}</p>
+        <p className="text-sm text-muted leading-relaxed">{body}</p>
+        <Link href="/benefits" className="inline-flex h-12 px-6 items-center rounded-btn bg-ink text-white text-sm font-extrabold">
+          혜택 목록으로
+        </Link>
+      </div>
+    </PageContainer>
+  );
+
+  if (locationsError) {
+    return (
+      <LocationsStatus isError isRetrying={retryingLocations} onRetry={retryLocations} className="flex-1 p-8" />
+    );
+  }
+
+  if (partnerState === "loading" || loadingLocations) {
     return (
       <div className="flex-1 flex items-center justify-center p-8">
-        <p className="font-mono text-xs text-ink-black">제휴업체 정보를 불러오는 중입니다...</p>
+        <p className="text-sm font-semibold text-muted">혜택 정보를 불러오는 중이에요</p>
       </div>
     );
+  }
+
+  if (partnerState === "error") {
+    return notice("혜택 정보를 불러오지 못했어요", "백엔드 서버가 켜져 있는지 확인하고 다시 열어 주세요.");
   }
 
   if (partnerState !== "ready" || !partner) {
-    return (
-      <div className="max-w-[390px] mx-auto w-full px-4 py-12 text-center space-y-4">
-        <p className="text-sm text-ink-black">
-          {partnerState === "missing"
-            ? "해당 제휴업체를 찾을 수 없어요."
-            : "제휴업체 정보를 불러오지 못했어요. 백엔드 서버가 켜져 있는지 확인하세요."}
-        </p>
-        <Link
-          href="/benefits"
-          className="inline-block px-4 py-2 bg-cover-navy text-paper text-xs font-semibold rounded-[2px]"
-        >
-          제휴업체 목록으로
-        </Link>
-      </div>
-    );
+    return notice("찾을 수 없는 혜택이에요", "혜택 목록에서 다시 골라 주세요.");
   }
 
-  const locationName = getLocationName(partner.locationName, partner.locationId);
-  const region = getLocation(partner.locationId)?.region;
+  const location = getLocation(partner.locationId);
+  if (!location) {
+    return notice("지금은 받을 수 없는 혜택이에요", "연결된 명소가 지금 목록에 없어요. 다른 혜택을 골라 주세요.");
+  }
+
+  const color = getRegionColor(location.region);
   const isBusy = step !== "idle";
   const busyLabel =
-    step === "challenge" ? "인증 메시지 받는 중" : step === "signing" ? "지갑에서 서명하세요" : "방문 기록 확인 중";
+    step === "challenge" ? "인증 메시지를 받는 중이에요" : step === "signing" ? "지갑에서 서명해 주세요" : "방문 기록을 확인하는 중이에요";
 
   return (
     <PageContainer>
-      <div className="max-w-[480px] mx-auto border-2 border-cover-navy bg-paper passport-guilloche-sheet">
-        <header className="p-5 border-b-2 border-cover-navy bg-paper/90 space-y-3">
-          <div className="flex items-center justify-between text-xs">
-            <Link href="/benefits" className="text-ink-black/70 underline underline-offset-4">
-              제휴업체 목록
-            </Link>
-            <span className="flex items-center gap-1.5 font-mono text-xs text-ink-black/70">
-              {partner.category} · {locationName}
-              <RegionTag region={region} />
-            </span>
-          </div>
-          <h1 className="font-display text-3xl tracking-tight text-ink-black">{partner.name}</h1>
-        </header>
+      <div className="space-y-4">
+        <Link href="/benefits" className="inline-block text-sm font-semibold text-muted">
+          혜택 목록으로
+        </Link>
 
-        {approved ? (
-          <ApprovedTicket
-            ticket={approved}
-            nowMs={nowMs}
-            locationName={locationName}
-            stampTimestamp={visitTimestamp ?? Math.floor((approved.expiresAt - 10 * 60 * 1000) / 1000)}
-          />
-        ) : (
-          <div className="p-5 space-y-5">
-            <div className="border border-guilloche bg-paper p-4 space-y-1">
-              <span className="block text-[11px] text-ink-black/60">혜택</span>
-              <p className="text-base font-semibold text-ink-black">{partner.benefit}</p>
-              <p className="text-xs text-ink-black/70 pt-1">
-                {locationName} 방문 도장이 있으면 받을 수 있어요. 지갑 서명은 본인 확인용이라
-                수수료가 들지 않아요.
-              </p>
+        {/* 쿠폰 티켓: 위 지역 컬러 띠 / 업체와 혜택 / 점선 절취선 / 받기 또는 승인 코드 */}
+        <div className="rounded-card bg-card border border-line overflow-hidden">
+          <span className="block h-2.5" style={{ backgroundColor: color.fill }} aria-hidden="true" />
+
+          <div className="p-5 space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
+              <span className="font-semibold">{partner.category}</span>
+              <RegionTag region={location.region} />
+              {approved && (
+                <span
+                  className={`ml-auto h-6 px-2 rounded-full text-[11px] font-extrabold flex items-center ${
+                    approved.expiresAt > nowMs ? "bg-lemon text-ink" : "bg-bg text-muted"
+                  }`}
+                >
+                  {approved.expiresAt > nowMs ? "승인됐어요" : "만료됐어요"}
+                </span>
+              )}
             </div>
+            <h1 className="text-2xl font-extrabold text-ink leading-tight">{partner.name}</h1>
+            <p className="text-lg font-semibold text-ink">{partner.benefit}</p>
+            {!approved && (
+              <p className="text-sm text-muted leading-relaxed">
+                {location.name} 도장이 있으면 받을 수 있어요. 지갑 서명은 본인 확인용이라 수수료가 들지 않아요.
+              </p>
+            )}
+          </div>
 
-            {rejected && (
-              <div className="border-2 border-ink-red bg-paper p-4 space-y-3">
-                <p className="font-display text-lg text-ink-red">{REJECT_TITLES[rejected.reason]}</p>
-                <p className="text-sm text-ink-black">{rejected.error}</p>
-                {rejected.reason === "NOT_VISITED" ? (
-                  <Link
-                    href={`/check-in/${rejected.locationId ?? partner.locationId}`}
-                    className="inline-block px-4 py-2 bg-cover-navy text-paper text-xs font-semibold rounded-[2px]"
+          <div className="relative border-t-2 border-dashed border-line" aria-hidden="true">
+            <span className="absolute -left-[10px] -top-[10px] w-[18px] h-[18px] rounded-full bg-bg border border-line" />
+            <span className="absolute -right-[10px] -top-[10px] w-[18px] h-[18px] rounded-full bg-bg border border-line" />
+          </div>
+
+          <div className="p-5">
+            {approved ? (
+              <ApprovedTicket
+                ticket={approved}
+                nowMs={nowMs}
+                locationName={location.name}
+                region={location.region}
+                stampTimestamp={visitTimestamp ?? Math.floor((approved.expiresAt - 10 * 60 * 1000) / 1000)}
+              />
+            ) : (
+              <div className="space-y-4">
+                {rejected && (
+                  <div role="alert" className="rounded-btn bg-bg p-4 space-y-2.5">
+                    <p className="text-base font-extrabold text-danger">{REJECT_TITLES[rejected.reason]}</p>
+                    <p className="text-sm text-ink">{rejected.error}</p>
+                    {rejected.reason === "NOT_VISITED" ? (
+                      <Link
+                        href={`/check-in/${rejected.locationId ?? partner.locationId}`}
+                        className="inline-flex h-10 px-4 items-center rounded-btn bg-ink text-white text-sm font-extrabold"
+                      >
+                        {location.name} 도장 찍기
+                      </Link>
+                    ) : rejected.reason === "DAILY_LIMIT" ? (
+                      <Link href="/benefits" className="inline-block text-sm font-semibold text-ink underline underline-offset-4">
+                        다른 혜택 보기
+                      </Link>
+                    ) : null}
+                  </div>
+                )}
+
+                {clientError && <p role="alert" className="text-sm text-danger">{clientError}</p>}
+
+                {!isConnected ? (
+                  <button
+                    type="button"
+                    onClick={() => connect({ connector: connectors[0] })}
+                    disabled={isConnecting || connectors.length === 0}
+                    className="w-full py-4 rounded-btn bg-ink text-white text-base font-extrabold disabled:opacity-50"
                   >
-                    {locationName} 체크인하기
-                  </Link>
-                ) : rejected.reason === "DAILY_LIMIT" ? (
-                  <Link
-                    href="/benefits"
-                    className="inline-block text-xs font-semibold text-cover-navy underline underline-offset-4"
-                  >
-                    다른 제휴업체 보기
-                  </Link>
-                ) : null}
+                    {isConnecting ? "연결 중" : "지갑 연결"}
+                  </button>
+                ) : (
+                  rejected?.reason !== "DAILY_LIMIT" && (
+                    <button
+                      type="button"
+                      onClick={handleClaim}
+                      disabled={isBusy}
+                      className="w-full py-4 rounded-btn bg-point text-white text-base font-extrabold disabled:opacity-60"
+                    >
+                      {isBusy ? busyLabel : rejected || clientError ? "다시 받기" : "혜택 받기"}
+                    </button>
+                  )
+                )}
               </div>
             )}
-
-            {clientError && <p className="text-sm text-ink-red">{clientError}</p>}
-
-            {!isConnected ? (
-              <button
-                type="button"
-                onClick={() => connect({ connector: connectors[0] })}
-                disabled={isConnecting}
-                className="w-full py-3 bg-cover-navy text-paper text-sm font-bold rounded-[2px] disabled:opacity-50"
-              >
-                {isConnecting ? "연결 중" : "지갑 연결하기"}
-              </button>
-            ) : (
-              rejected?.reason !== "DAILY_LIMIT" && (
-                <button
-                  type="button"
-                  onClick={handleClaim}
-                  disabled={isBusy}
-                  className="w-full py-3 bg-cover-navy text-paper text-sm font-bold rounded-[2px] disabled:opacity-60"
-                >
-                  {isBusy ? busyLabel : rejected || clientError ? "다시 받기" : "혜택 받기"}
-                </button>
-              )
-            )}
           </div>
-        )}
+        </div>
       </div>
     </PageContainer>
   );
 }
 
 /**
- * 업체 직원에게 보여주는 승인 화면: 여권 내지에 끼운 절취선 티켓
+ * 가게 직원에게 보여주는 승인 부분: 6자리 코드, 남은 시간, 명소 도장
  */
 function ApprovedTicket({
   ticket,
   nowMs,
   locationName,
+  region,
   stampTimestamp,
 }: {
   ticket: BenefitApproved;
   nowMs: number;
   locationName: string;
+  region?: string;
   stampTimestamp: number | bigint;
 }) {
   const remainingMs = ticket.expiresAt - nowMs;
   const isExpired = remainingMs <= 0;
 
   return (
-    <div className="p-4 sm:p-6">
-      <div className="relative bg-paper border-2 border-cover-navy shadow-[4px_4px_0_0_#0F1E3C]">
-        {/* 윗부분: 업체명과 혜택 */}
-        <div className="p-5 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[11px] tracking-widest text-cover-navy">
-              BENEFIT TICKET
-            </span>
-            <span
-              className={`font-mono text-[11px] font-semibold ${
-                isExpired ? "text-ink-red" : "text-ink-teal"
-              }`}
-            >
-              {isExpired ? "만료됨" : "승인됨"}
-            </span>
-          </div>
-          <h2 className="font-display text-2xl tracking-tight text-ink-black">
-            {ticket.partner.name}
-          </h2>
-          <p className="text-base font-semibold text-ink-black">{ticket.partner.benefit}</p>
-        </div>
+    <div className="space-y-4">
+      <div>
+        <span className="block text-xs font-semibold text-muted">직원 확인 코드</span>
+        <p
+          className={`text-5xl sm:text-6xl font-extrabold tracking-[0.12em] tabular-nums ${
+            isExpired ? "text-muted line-through" : "text-ink"
+          }`}
+        >
+          {ticket.code}
+        </p>
+      </div>
 
-        {/* 절취선: 점선 + 양옆 반원 펀치 */}
-        <div className="relative h-0 border-t-2 border-dashed border-cover-navy/60">
-          <span className="absolute -left-[13px] -top-[12px] w-[22px] h-[22px] rounded-full bg-paper border-2 border-cover-navy [clip-path:inset(0_0_0_50%)]" />
-          <span className="absolute -right-[13px] -top-[12px] w-[22px] h-[22px] rounded-full bg-paper border-2 border-cover-navy [clip-path:inset(0_50%_0_0)]" />
-        </div>
-
-        {/* 아랫부분: 직원 확인용 코드, 카운트다운, 명소 도장 */}
-        <div className="relative p-5 space-y-4">
-          <div>
-            <span className="block text-[11px] text-ink-black/60">직원 확인 코드</span>
-            <p
-              className={`font-mono text-5xl sm:text-6xl font-semibold tracking-[0.18em] ${
-                isExpired ? "text-ink-black/30 line-through" : "text-ink-black"
-              }`}
-            >
-              {ticket.code}
-            </p>
-          </div>
-
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <span className="block text-[11px] text-ink-black/60">남은 유효시간</span>
-              <p
-                className={`font-mono text-2xl font-semibold ${
-                  isExpired ? "text-ink-red" : "text-ink-teal"
-                }`}
-                aria-live="polite"
-              >
-                {formatCountdown(remainingMs)}
-              </p>
-            </div>
-            <div className="-mr-2 -mb-2 pointer-events-none">
-              <PassportStamp
-                locationId={ticket.partner.locationId}
-                locationName={locationName}
-                timestamp={stampTimestamp}
-              />
-            </div>
-          </div>
-
-          <p className="text-xs text-ink-black/80 border-t border-guilloche pt-3">
-            {isExpired
-              ? "코드 유효시간이 지났어요. 혜택은 같은 업체에서 하루 한 번 받을 수 있어요."
-              : "방문 기록은 그대로 남아요. 이 화면을 직원에게 보여주세요."}
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <span className="block text-xs font-semibold text-muted">남은 시간</span>
+          <p className={`text-2xl font-extrabold tabular-nums ${isExpired ? "text-danger" : "text-ink"}`} aria-live="polite">
+            {formatCountdown(remainingMs)}
           </p>
         </div>
+        <PassportStamp
+          locationId={ticket.partner.locationId}
+          locationName={locationName}
+          region={region}
+          timestamp={stampTimestamp}
+          size={96}
+        />
       </div>
+
+      <p className="text-sm text-muted border-t border-line pt-3">
+        {isExpired
+          ? "코드 유효 시간이 지났어요. 같은 가게 혜택은 하루에 한 번 받을 수 있어요."
+          : "이 화면을 직원에게 보여 주세요. 도장은 그대로 남아요."}
+      </p>
     </div>
   );
 }

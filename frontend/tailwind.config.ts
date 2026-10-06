@@ -17,16 +17,6 @@ export default {
         point: "#3D5AFE", // 일렉트릭 블루 포인트
         lemon: "#FFE14D", // 뱃지·하이라이트 전용
         danger: "#E5484D",
-
-        // 이전 여권 디자인 토큰. 페이지 개편(2·3단계) 전까지 새 값으로 연결해 두고, 개편하며 제거합니다.
-        "cover-navy": "#14193A",
-        "foil-gold": "#FFE14D",
-        paper: "#F5F6FA",
-        guilloche: "#E3E6EF",
-        "ink-violet": "#8C6BFF",
-        "ink-red": "#E5484D",
-        "ink-teal": "#14B8A6",
-        "ink-black": "#14193A",
       },
       fontFamily: {
         sans: [
@@ -40,9 +30,7 @@ export default {
       fontWeight: {
         // 위계는 400 / 600 / 800 세 단계만
         normal: "400",
-        medium: "600", // 이전 페이지 호환: 500 -> 600
         semibold: "600",
-        bold: "800", // 이전 페이지 호환: 700 -> 800
         extrabold: "800",
       },
       borderRadius: {

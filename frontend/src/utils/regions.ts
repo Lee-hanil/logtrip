@@ -1,6 +1,6 @@
 import { type LocationItem, type Region } from "@/types";
 
-// 이만큼 지역을 완성하면 "전국 일주" 사증
+// 마스터 뱃지를 이만큼 모으면 "전국 일주" 뱃지
 export const NATIONWIDE_TARGET = 3;
 
 export interface RegionProgress {

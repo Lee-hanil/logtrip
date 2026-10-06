@@ -2,213 +2,255 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useAccount, useConnect, useReadContract } from "wagmi";
-import { type Partner, type Visit } from "@/types";
-import { TRAVEL_LOG_ADDRESS, TRAVEL_LOG_ABI } from "@/config/contract";
-import { PassportStamp } from "@/components/PassportStamp";
+import { useConnect } from "wagmi";
+import { type Partner } from "@/types";
+import { LocationsStatus } from "@/components/LocationsStatus";
 import { RegionTag } from "@/components/RegionTag";
+import { PageContainer } from "@/components/shell/PageContainer";
+import { useMyVisits, type MyVisitsStatus } from "@/hooks/useMyVisits";
 import { useLocations } from "@/hooks/useLocations";
 import { useRegions } from "@/hooks/useRegions";
-import { fetchPartners, latestVisitByLocation } from "@/utils/benefits";
-import { getLocationName } from "@/utils/locationName";
+import { getRegionColor } from "@/theme/regions";
+import { fetchPartners } from "@/utils/benefits";
 import { getRegionOrder } from "@/utils/regions";
-import { PageContainer } from "@/components/shell/PageContainer";
 
-const chipClassName = (active: boolean) =>
-  `shrink-0 px-2.5 py-1 text-xs border rounded-[2px] flex items-center gap-1.5 ${
-    active
-      ? "bg-cover-navy text-paper border-cover-navy font-semibold"
-      : "bg-paper text-ink-black border-guilloche"
-  }`;
+/**
+ * 쿠폰 티켓 한 장: 왼쪽 지역 컬러 띠, 가운데 업체와 혜택, 점선 절취선 오른쪽에 상태와 버튼
+ */
+function CouponTicket({
+  partner,
+  locationName,
+  region,
+  visitStatus,
+  visited,
+}: {
+  partner: Partner;
+  locationName: string;
+  region?: string;
+  visitStatus: MyVisitsStatus;
+  visited: boolean;
+}) {
+  const color = getRegionColor(region);
+  return (
+    <li className="flex rounded-card bg-card border border-line overflow-hidden">
+      <span className="w-2.5 shrink-0" style={{ backgroundColor: color.fill }} aria-hidden="true" />
+
+      <div className="flex-1 min-w-0 p-4 space-y-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
+          <span className="font-semibold">{partner.category}</span>
+          <RegionTag region={region} />
+        </div>
+        <h2 className="text-lg font-extrabold text-ink leading-snug">{partner.name}</h2>
+        <p className="text-sm text-ink">{partner.benefit}</p>
+        <p className="text-xs text-muted">{locationName} 도장이 있으면 받을 수 있어요</p>
+      </div>
+
+      {/* 절취선: 점선 + 위아래 반원 홈 */}
+      <div className="relative w-[108px] shrink-0 border-l-2 border-dashed border-line p-3 flex flex-col items-center justify-center gap-2 text-center">
+        <span className="absolute -top-2.5 -left-[10px] w-[18px] h-[18px] rounded-full bg-bg border border-line" aria-hidden="true" />
+        <span className="absolute -bottom-2.5 -left-[10px] w-[18px] h-[18px] rounded-full bg-bg border border-line" aria-hidden="true" />
+
+        {visitStatus === "disconnected" ? (
+          <>
+            <span className="text-xs text-muted">지갑을 연결하면 확인해요</span>
+            <Link href={`/benefits/${partner.id}`} className="text-xs font-semibold text-ink underline underline-offset-4">
+              자세히
+            </Link>
+          </>
+        ) : visitStatus === "loading" ? (
+          <span className="text-xs text-muted">확인하는 중이에요</span>
+        ) : visitStatus === "ready" && visited ? (
+          <>
+            <span className="h-6 px-2 rounded-full bg-lemon text-[11px] font-extrabold text-ink flex items-center">받을 수 있어요</span>
+            <Link href={`/benefits/${partner.id}`} className="h-9 px-4 rounded-btn bg-ink text-white text-sm font-extrabold flex items-center">
+              받기
+            </Link>
+          </>
+        ) : visitStatus === "ready" ? (
+          <>
+            <span className="text-xs font-semibold text-ink">도장이 필요해요</span>
+            <Link href={`/check-in/${partner.locationId}`} className="h-9 px-3 rounded-btn border border-line text-xs font-semibold text-ink flex items-center">
+              도장 찍기
+            </Link>
+          </>
+        ) : (
+          <Link href={`/benefits/${partner.id}`} className="text-xs font-semibold text-ink underline underline-offset-4">
+            자세히
+          </Link>
+        )}
+      </div>
+    </li>
+  );
+}
 
 export default function BenefitsPage() {
-  const { address, isConnected } = useAccount();
   const { connectors, connect, isPending: isConnecting } = useConnect();
 
   const [partners, setPartners] = useState<Partner[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
 
-  // 제휴업체의 지역은 연결 명소의 region으로 찾음. 명소 목록을 못 불러오면 칩만 숨기고 목록은 그대로 표시
-  const { locations, getLocation } = useLocations();
+  const {
+    locations,
+    getLocation,
+    isLoading: loadingLocations,
+    isError: locationsError,
+    isRetrying: retryingLocations,
+    retry: retryLocations,
+  } = useLocations();
   const { regions } = useRegions();
+  const my = useMyVisits();
 
-  useEffect(() => {
+  const loadPartners = () => {
+    setLoadError(false);
     fetchPartners()
       .then(setPartners)
       .catch(() => setLoadError(true));
-  }, []);
+  };
+  useEffect(loadPartners, []);
 
-  // 내 지갑의 방문 기록 (명소별 방문 여부와 도장 날짜 계산용)
-  const { data: rawVisits, isLoading: isLoadingVisits } = useReadContract({
-    address: TRAVEL_LOG_ADDRESS,
-    abi: TRAVEL_LOG_ABI,
-    functionName: "getVisits",
-    args: address ? [address] : undefined,
-    query: {
-      enabled: Boolean(isConnected && address),
-    },
-  });
+  // 연결 명소가 /locations에 없는 제휴업체는 목록에서 뺌
+  const listedPartners = useMemo(
+    () => (partners ?? []).filter((p) => getLocation(p.locationId)),
+    [partners, getLocation]
+  );
 
   // 제휴업체가 있는 지역만 /regions 순서대로, 지역별 업체 수와 함께
-  const regionChips = useMemo(() => {
-    if (!partners) return [];
-    return getRegionOrder(locations, regions)
-      .map((name) => ({
-        name,
-        count: partners.filter((p) => getLocation(p.locationId)?.region === name).length,
-      }))
-      .filter((chip) => chip.count > 0);
-  }, [partners, locations, regions, getLocation]);
-
-  const visiblePartners = useMemo(
+  const regionChips = useMemo(
     () =>
-      (partners ?? []).filter(
-        (p) => selectedRegion === null || getLocation(p.locationId)?.region === selectedRegion
-      ),
-    [partners, selectedRegion, getLocation]
+      getRegionOrder(locations, regions)
+        .map((name) => ({
+          name,
+          count: listedPartners.filter((p) => getLocation(p.locationId)?.region === name).length,
+        }))
+        .filter((chip) => chip.count > 0),
+    [listedPartners, locations, regions, getLocation]
   );
 
-  const visitedAt = useMemo(
-    () => latestVisitByLocation(rawVisits as Visit[] | undefined),
-    [rawVisits]
+  const visiblePartners = listedPartners.filter(
+    (p) => selectedRegion === null || getLocation(p.locationId)?.region === selectedRegion
   );
+
+  const body = (() => {
+    if (loadError) {
+      return (
+        <div role="alert" className="rounded-card bg-card border border-line p-8 text-center space-y-4">
+          <p className="text-sm text-ink leading-relaxed">
+            제휴업체 목록을 불러오지 못했어요. 백엔드 서버가 켜져 있는지 확인하고 다시 시도해 주세요.
+          </p>
+          <button type="button" onClick={loadPartners} className="h-11 px-5 rounded-btn bg-ink text-white text-sm font-extrabold">
+            다시 시도
+          </button>
+        </div>
+      );
+    }
+    if (locationsError) {
+      return (
+        <LocationsStatus
+          isError
+          isRetrying={retryingLocations}
+          onRetry={retryLocations}
+          className="rounded-card bg-card border border-line p-8"
+        />
+      );
+    }
+    if (!partners || loadingLocations) {
+      return (
+        <p className="rounded-card bg-card border border-line p-8 text-center text-sm font-semibold text-muted">
+          제휴 혜택을 불러오는 중이에요
+        </p>
+      );
+    }
+    if (listedPartners.length === 0) {
+      return (
+        <p className="rounded-card bg-card border border-line p-8 text-center text-sm text-muted">
+          지금 받을 수 있는 제휴 혜택이 없어요. 지도에서 도장을 모으며 기다려 주세요.
+        </p>
+      );
+    }
+
+    return (
+      <>
+        {regionChips.length > 0 && (
+          <div className="-mx-4 px-4 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <button
+              type="button"
+              onClick={() => setSelectedRegion(null)}
+              aria-pressed={selectedRegion === null}
+              className={`shrink-0 h-9 px-3.5 rounded-full border flex items-center gap-1.5 text-sm ${
+                selectedRegion === null ? "bg-ink border-ink text-white font-extrabold" : "bg-card border-line text-ink font-semibold"
+              }`}
+            >
+              전체
+              <span className="text-[11px] font-semibold opacity-70 tabular-nums">{listedPartners.length}</span>
+            </button>
+            {regionChips.map((chip) => {
+              const active = selectedRegion === chip.name;
+              const color = getRegionColor(chip.name);
+              return (
+                <button
+                  key={chip.name}
+                  type="button"
+                  onClick={() => setSelectedRegion(chip.name)}
+                  aria-pressed={active}
+                  className={`shrink-0 h-9 px-3.5 rounded-full border flex items-center gap-1.5 text-sm ${
+                    active ? "font-extrabold" : "bg-card border-line text-ink font-semibold"
+                  }`}
+                  style={active ? { backgroundColor: color.fill, borderColor: color.fill, color: color.on } : undefined}
+                >
+                  {!active && <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color.fill }} aria-hidden="true" />}
+                  {chip.name}
+                  <span className="text-[11px] font-semibold opacity-70 tabular-nums">{chip.count}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <ul className="space-y-3">
+          {visiblePartners.map((partner) => {
+            const location = getLocation(partner.locationId)!;
+            return (
+              <CouponTicket
+                key={partner.id}
+                partner={partner}
+                locationName={location.name}
+                region={location.region}
+                visitStatus={my.status}
+                visited={my.visitedIds.has(partner.locationId)}
+              />
+            );
+          })}
+        </ul>
+      </>
+    );
+  })();
 
   return (
     <PageContainer>
-      <div className="max-w-[640px] mx-auto border-2 border-cover-navy bg-paper passport-guilloche-sheet">
-        <header className="p-5 sm:p-7 border-b-2 border-cover-navy bg-paper/90 space-y-2">
-          <h1 className="font-display text-3xl tracking-tight text-ink-black">제휴 혜택</h1>
-          <p className="text-xs text-ink-black/80 max-w-[44ch] leading-relaxed">
-            연결된 명소의 방문 도장이 있으면 제휴업체에서 혜택을 받을 수 있어요. 혜택을 받아도
-            방문 기록은 그대로 남아요.
+      <div className="space-y-4">
+        <header className="space-y-1.5">
+          <h1 className="text-2xl font-extrabold text-ink">제휴 혜택</h1>
+          <p className="text-sm text-muted leading-relaxed">
+            연결된 명소의 도장이 있으면 가게에서 혜택을 받을 수 있어요. 받아도 도장은 그대로 남아요.
           </p>
         </header>
 
-        {!isConnected && (
-          <div className="p-5 border-b border-guilloche flex items-center justify-between gap-3">
-            <p className="text-xs text-ink-black max-w-[40ch]">
-              방문 인증 상태를 보려면 지갑을 연결하세요.
-            </p>
+        {my.status === "disconnected" && (
+          <div className="rounded-card bg-card border border-line p-4 flex items-center justify-between gap-3">
+            <p className="text-sm text-ink">지갑을 연결하면 받을 수 있는 혜택이 보여요.</p>
             <button
               type="button"
               onClick={() => connect({ connector: connectors[0] })}
-              disabled={isConnecting}
-              className="px-3 py-2 bg-cover-navy text-paper text-xs font-semibold rounded-[2px] shrink-0 disabled:opacity-50"
+              disabled={isConnecting || connectors.length === 0}
+              className="shrink-0 h-10 px-4 rounded-btn bg-ink text-white text-sm font-extrabold disabled:opacity-50"
             >
-              {isConnecting ? "연결 중" : "지갑 연결하기"}
+              {isConnecting ? "연결 중" : "지갑 연결"}
             </button>
           </div>
         )}
 
-        {loadError ? (
-          <p className="p-8 text-sm text-ink-red text-center">
-            제휴업체 목록을 불러오지 못했어요. 백엔드 서버가 켜져 있는지 확인하고 새로고침하세요.
-          </p>
-        ) : !partners ? (
-          <p className="p-8 font-mono text-xs text-ink-black text-center">
-            제휴업체 목록을 불러오는 중입니다...
-          </p>
-        ) : (
-          <>
-            {regionChips.length > 0 && (
-              <div className="px-5 sm:px-7 py-3 border-b border-guilloche flex gap-1.5 overflow-x-auto">
-                <button
-                  type="button"
-                  onClick={() => setSelectedRegion(null)}
-                  aria-pressed={selectedRegion === null}
-                  className={chipClassName(selectedRegion === null)}
-                >
-                  <span>전체</span>
-                  <span className="font-mono text-[10px] opacity-80">{partners.length}</span>
-                </button>
-                {regionChips.map((chip) => (
-                  <button
-                    key={chip.name}
-                    type="button"
-                    onClick={() => setSelectedRegion(chip.name)}
-                    aria-pressed={selectedRegion === chip.name}
-                    className={chipClassName(selectedRegion === chip.name)}
-                  >
-                    <span>{chip.name}</span>
-                    <span className="font-mono text-[10px] opacity-80">{chip.count}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <ul>
-              {visiblePartners.map((partner) => {
-                const timestamp = visitedAt.get(partner.locationId);
-                const isVerified = timestamp !== undefined;
-                const locationName = getLocationName(partner.locationName, partner.locationId);
-                const region = getLocation(partner.locationId)?.region;
-
-                return (
-                  <li
-                    key={partner.id}
-                    className="relative p-5 sm:p-6 border-b border-guilloche last:border-b-0 min-h-[168px]"
-                  >
-                    <div className="space-y-2 pr-28">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-[11px] px-1.5 py-0.5 border border-cover-navy text-cover-navy">
-                          {partner.category}
-                        </span>
-                        <span className="font-mono text-[11px] text-ink-black/60">
-                          연결 명소 · {locationName}
-                        </span>
-                        <RegionTag region={region} />
-                      </div>
-                      <h2 className="font-display text-xl tracking-tight text-ink-black">
-                        {partner.name}
-                      </h2>
-                      <p className="text-sm text-ink-black/90">{partner.benefit}</p>
-
-                      <div className="pt-2 flex flex-wrap items-center gap-3 text-xs">
-                        {!isConnected ? (
-                          <span className="font-mono text-ink-black/50">지갑 미연결</span>
-                        ) : isLoadingVisits ? (
-                          <span className="font-mono text-ink-black/60">확인 중</span>
-                        ) : isVerified ? (
-                          <span className="font-mono font-semibold text-ink-teal">방문 인증됨</span>
-                        ) : (
-                          <span className="font-mono text-ink-red">방문 기록 없음</span>
-                        )}
-
-                        {isConnected && !isLoadingVisits && !isVerified ? (
-                          <Link
-                            href={`/check-in/${partner.locationId}`}
-                            className="font-semibold text-cover-navy underline underline-offset-4"
-                          >
-                            {locationName} 체크인하기
-                          </Link>
-                        ) : (
-                          <Link
-                            href={`/benefits/${partner.id}`}
-                            className="px-3 py-1.5 bg-cover-navy text-paper font-semibold rounded-[2px]"
-                          >
-                            혜택 받기
-                          </Link>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* 방문 인증된 업체는 실제 방문일로 명소 도장을 찍어 보여줌 */}
-                    {isVerified && (
-                      <div className="absolute right-1 top-1/2 -translate-y-1/2 pointer-events-none">
-                        <PassportStamp
-                          locationId={partner.locationId}
-                          locationName={locationName}
-                          timestamp={timestamp}
-                        />
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </>
-        )}
+        {body}
       </div>
     </PageContainer>
   );

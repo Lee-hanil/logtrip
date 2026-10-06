@@ -19,11 +19,12 @@ import {
   TRAVEL_LOG_ABI,
   SEPOLIA_CHAIN_ID,
 } from "@/config/contract";
+import { Check, ImagePlus, LocateFixed } from "lucide-react";
+import { DEMO_MODE, MOCK_COORDS_KEY } from "@/config/demo";
 import { PassportStamp } from "@/components/PassportStamp";
-import { PastedPhoto } from "@/components/PastedPhoto";
 import { LocationsStatus } from "@/components/LocationsStatus";
+import { formatDistance } from "@/components/map/SpotCard";
 import { useLocations } from "@/hooks/useLocations";
-import { getLocationName } from "@/utils/locationName";
 import { RegionTag } from "@/components/RegionTag";
 import { MAX_PHOTO_BYTES, isAcceptedPhotoType, resizePhotoToJpeg } from "@/utils/image";
 import { PageContainer } from "@/components/shell/PageContainer";
@@ -31,11 +32,12 @@ import { PageContainer } from "@/components/shell/PageContainer";
 // 도장 찍기 진행 단계: 사진 업로드 -> 서명 받기 -> 지갑 승인 -> 블록 확정
 type StampStep = "idle" | "uploading" | "signing" | "wallet";
 
+// short: 스텝 UI 라벨 / status: 진행 중일 때 버튼과 안내 문구
 const PROGRESS_STEPS = [
-  { key: "uploading", label: "사진 업로드 중" },
-  { key: "signing", label: "서명 받는 중" },
-  { key: "wallet", label: "지갑 승인 대기" },
-  { key: "confirming", label: "블록 확정 대기" },
+  { key: "uploading", short: "사진", status: "사진을 올리는 중이에요" },
+  { key: "signing", short: "서명", status: "위치를 확인하고 서명을 받는 중이에요" },
+  { key: "wallet", short: "승인", status: "지갑에서 승인해 주세요" },
+  { key: "confirming", short: "확정", status: "블록에 기록되는 중이에요" },
 ] as const;
 
 type FlowErrorKind = "photo-format" | "photo-size" | "photo-upload" | "general";
@@ -45,9 +47,9 @@ interface FlowError {
   message: string;
 }
 
-const PHOTO_FORMAT_ERROR = "JPG, PNG, WEBP 사진만 올릴 수 있어요. 다른 사진을 고르세요.";
-const PHOTO_SIZE_ERROR = "사진이 5MB를 넘어요. 더 작은 사진을 고르세요.";
-const PHOTO_UPLOAD_ERROR = "사진을 올리지 못했어요. 네트워크를 확인하고 다시 누르세요.";
+const PHOTO_FORMAT_ERROR = "JPG, PNG, WEBP 사진만 올릴 수 있어요. 다른 사진을 골라 주세요.";
+const PHOTO_SIZE_ERROR = "사진이 5MB를 넘어요. 더 작은 사진을 골라 주세요.";
+const PHOTO_UPLOAD_ERROR = "사진을 올리지 못했어요. 네트워크를 확인하고 다시 눌러 주세요.";
 
 class FlowFailure extends Error {
   constructor(public kind: FlowErrorKind, message: string) {
@@ -60,7 +62,7 @@ class FlowFailure extends Error {
  */
 function parseTransactionError(error: unknown, currentChainId?: number): string {
   if (currentChainId && currentChainId !== SEPOLIA_CHAIN_ID) {
-    return "연결된 네트워크가 Sepolia가 아닙니다. 지갑에서 Sepolia로 전환한 뒤 다시 시도하세요.";
+    return "연결된 네트워크가 Sepolia가 아니에요. 지갑에서 Sepolia로 바꾼 뒤 다시 눌러 주세요.";
   }
 
   const rawMessage =
@@ -77,7 +79,7 @@ function parseTransactionError(error: unknown, currentChainId?: number): string 
     lower.includes("rejected the request") ||
     (error as any)?.code === 4001
   ) {
-    return "지갑에서 트랜잭션 승인을 취소했어요. 도장을 찍으려면 다시 버튼을 눌러 승인하세요.";
+    return "지갑에서 승인을 취소했어요. 도장을 찍으려면 다시 눌러 승인해 주세요.";
   }
 
   if (lower.includes("signature expired")) {
@@ -92,7 +94,7 @@ function parseTransactionError(error: unknown, currentChainId?: number): string 
     return "서명한 지갑 주소와 현재 지갑 주소가 달라요. 같은 지갑으로 다시 시도하세요.";
   }
 
-  return `트랜잭션을 처리하지 못했어요. 네트워크 상태를 확인하고 다시 시도하세요. (${rawMessage})`;
+  return `트랜잭션을 처리하지 못했어요. 네트워크 상태를 확인하고 다시 눌러 주세요. (${rawMessage})`;
 }
 
 export default function CheckInPage() {
@@ -154,9 +156,13 @@ export default function CheckInPage() {
     chainId: SEPOLIA_CHAIN_ID,
   });
 
-  // 초기 GPS 좌표 로드 (명소 정보는 useLocations에서 가져옴)
+  // 초기 위치: 데모 모드면 ?mockLat=&mockLng= 또는 저장된 데모 위치를 이어받고, 아니면 실제 GPS만 사용
   useEffect(() => {
     if (typeof window === "undefined") return;
+    if (!DEMO_MODE) {
+      requestRealGps();
+      return;
+    }
 
     const searchParams = new URLSearchParams(window.location.search);
     const mockLat = searchParams.get("mockLat");
@@ -168,7 +174,7 @@ export default function CheckInPage() {
       return;
     }
 
-    const savedMock = localStorage.getItem("logtrip_mock_coords");
+    const savedMock = localStorage.getItem(MOCK_COORDS_KEY);
     if (savedMock) {
       try {
         const parsed = JSON.parse(savedMock);
@@ -187,14 +193,18 @@ export default function CheckInPage() {
 
   const requestRealGps = () => {
     if (typeof window === "undefined" || !("geolocation" in navigator)) {
-      setGpsError("브라우저에서 위치 기능을 사용할 수 없어요. 모의 위치를 켜서 시도하세요.");
+      setGpsError(
+        DEMO_MODE
+          ? "이 브라우저는 위치 기능을 쓸 수 없어요. 데모 위치를 켜서 시도해 주세요."
+          : "이 브라우저는 위치 기능을 쓸 수 없어요. 다른 브라우저로 열어 주세요."
+      );
       return;
     }
 
     setGpsLoading(true);
     setGpsError(null);
     setIsMockMode(false);
-    localStorage.removeItem("logtrip_mock_coords");
+    if (DEMO_MODE) localStorage.removeItem(MOCK_COORDS_KEY);
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -205,7 +215,11 @@ export default function CheckInPage() {
         setGpsLoading(false);
       },
       () => {
-        setGpsError("현재 위치를 가져오지 못했어요. 위치 권한을 허용하거나 모의 위치를 켜세요.");
+        setGpsError(
+          DEMO_MODE
+            ? "현재 위치를 가져오지 못했어요. 위치 권한을 허용하거나 데모 위치를 켜 주세요."
+            : "현재 위치를 가져오지 못했어요. 브라우저 설정에서 위치 권한을 허용해 주세요."
+        );
         setGpsLoading(false);
       },
       { enableHighAccuracy: true, timeout: 8000 }
@@ -219,13 +233,13 @@ export default function CheckInPage() {
   };
 
   const enableMockAtCurrentLocation = () => {
-    if (!location) return;
+    if (!DEMO_MODE || !location) return;
     const mockCoords = { lat: location.lat, lng: location.lng };
     setUserCoords(mockCoords);
     setIsMockMode(true);
     setGpsError(null);
     localStorage.setItem(
-      "logtrip_mock_coords",
+      MOCK_COORDS_KEY,
       JSON.stringify({ ...mockCoords, locationId: location.id })
     );
   };
@@ -286,7 +300,7 @@ export default function CheckInPage() {
     try {
       resized = await resizePhotoToJpeg(file);
     } catch {
-      throw new FlowFailure("photo-format", "사진을 읽지 못했어요. JPG, PNG, WEBP 사진을 고르세요.");
+      throw new FlowFailure("photo-format", "사진을 읽지 못했어요. JPG, PNG, WEBP 사진을 골라 주세요.");
     }
     if (resized.size > MAX_PHOTO_BYTES) {
       throw new FlowFailure("photo-size", PHOTO_SIZE_ERROR);
@@ -309,7 +323,7 @@ export default function CheckInPage() {
       if (response.status === 429) {
         throw new FlowFailure(
           "photo-upload",
-          data.error || "사진 업로드 횟수 제한을 넘었어요. 10분 뒤 다시 시도하세요."
+          data.error || "사진 업로드 횟수 제한을 넘었어요. 10분 뒤 다시 시도해 주세요."
         );
       }
       // 서버 설정 문제(500), Pinata 실패(502) 등은 서버가 알려준 원인을 그대로 보여줌
@@ -346,7 +360,7 @@ export default function CheckInPage() {
     } catch {
       throw new FlowFailure(
         "general",
-        "위치 확인 서버에 연결하지 못했어요. 백엔드 서버 실행 상태를 확인하세요."
+        "위치 확인 서버에 연결하지 못했어요. 백엔드 서버가 켜져 있는지 확인해 주세요."
       );
     }
 
@@ -357,10 +371,10 @@ export default function CheckInPage() {
         const allowedRadius = data.allowedRadiusMeter ?? target.radiusMeter;
         throw new FlowFailure(
           "general",
-          `명소에서 ${allowedRadius}m 넘게 떨어져 있어요. 더 가까이 가서 다시 시도하세요.`
+          `명소에서 ${allowedRadius}m 넘게 떨어져 있어요. 더 가까이 가서 다시 눌러 주세요.`
         );
       }
-      throw new FlowFailure("general", data.error || "위치 확인에 실패했어요. 다시 시도하세요.");
+      throw new FlowFailure("general", data.error || "위치를 확인하지 못했어요. 다시 눌러 주세요.");
     }
 
     return {
@@ -376,23 +390,23 @@ export default function CheckInPage() {
     resetWrite();
 
     if (!isConnected || !address) {
-      setFlowError({ kind: "general", message: "지갑이 연결되어 있지 않아요. 먼저 지갑을 연결하세요." });
+      setFlowError({ kind: "general", message: "지갑이 연결되어 있지 않아요. 먼저 지갑을 연결해 주세요." });
       return;
     }
     if (chainId !== SEPOLIA_CHAIN_ID) {
-      setFlowError({ kind: "general", message: "연결된 네트워크가 Sepolia가 아닙니다. Sepolia로 전환하세요." });
+      setFlowError({ kind: "general", message: "연결된 네트워크가 Sepolia가 아니에요. Sepolia로 바꿔 주세요." });
       return;
     }
     if (!userCoords || !location) {
-      setFlowError({ kind: "general", message: "아직 현재 위치 좌표를 확인하지 못했어요. 내 위치를 새로고침하세요." });
+      setFlowError({ kind: "general", message: "아직 내 위치를 확인하지 못했어요. 내 위치 다시 찾기를 눌러 주세요." });
       return;
     }
     if (!photoFile) {
-      setFlowError({ kind: "general", message: "도장 옆에 붙일 사진을 먼저 고르세요." });
+      setFlowError({ kind: "general", message: "도장과 함께 남길 사진을 먼저 골라 주세요." });
       return;
     }
     if (!memo.trim()) {
-      setFlowError({ kind: "general", message: "여권에 남길 짧은 기록을 적어주세요." });
+      setFlowError({ kind: "general", message: "여권에 남길 한 줄을 적어 주세요." });
       return;
     }
 
@@ -428,7 +442,7 @@ export default function CheckInPage() {
       setFlowError(
         err instanceof FlowFailure
           ? { kind: err.kind, message: err.message }
-          : { kind: "general", message: "도장을 찍지 못했어요. 다시 시도하세요." }
+          : { kind: "general", message: "도장을 찍지 못했어요. 다시 눌러 주세요." }
       );
     } finally {
       setStep("idle");
@@ -452,319 +466,269 @@ export default function CheckInPage() {
 
   if (!location) {
     return (
-      <div className="max-w-[390px] mx-auto w-full px-4 py-12 text-center space-y-4">
-        <p className="text-sm text-ink-black">
-          {getLocationName(null, locationId)}예요. 지도에서 명소를 다시 고르세요.
-        </p>
-        <Link
-          href="/"
-          className="inline-block px-4 py-2 bg-cover-navy text-paper text-xs font-semibold rounded-[2px]"
-        >
-          지도로 돌아가기
-        </Link>
-      </div>
+      <PageContainer>
+        <div className="rounded-card bg-card border border-line p-8 text-center space-y-4">
+          <p className="text-base font-extrabold text-ink">지금은 없는 명소예요</p>
+          <p className="text-sm text-muted">지도에서 명소를 다시 골라 주세요.</p>
+          <Link href="/" className="inline-flex h-12 px-6 items-center rounded-btn bg-ink text-white text-sm font-extrabold">
+            지도로 가기
+          </Link>
+        </div>
+      </PageContainer>
     );
   }
 
+  const currentStepIndex = currentProgressKey
+    ? PROGRESS_STEPS.findIndex((s) => s.key === currentProgressKey)
+    : -1;
+  const currentStep = currentStepIndex >= 0 ? PROGRESS_STEPS[currentStepIndex] : null;
+
   return (
     <PageContainer>
-      {/* 체크인 트랜잭션 확정 시: 전체 화면에 도장이 위에서 쾅 찍히는 연출 */}
+      {/* 트랜잭션 확정: 전체 화면에 도장이 쾅 찍히는 연출 */}
       {isTxConfirmed && txHash && (
-        <div className="fixed inset-0 z-50 bg-paper passport-guilloche-sheet flex flex-col items-center justify-center p-6 text-center">
-          <div className="max-w-[390px] w-full border-2 border-cover-navy bg-paper p-8 space-y-6">
-            {/* 위에서 쾅 찍히는 명소 도장 (120% -> 100%, 0.25s, 살짝 흔들린 뒤 정지) */}
-            <div className="py-4 flex items-center justify-center">
-              <div className="scale-125">
-                <PassportStamp
-                  locationId={location.id}
-                  locationName={location.name}
-                  timestamp={stampedTimestamp}
-                  slamAnimation={true}
-                />
-              </div>
+        <div className="fixed inset-0 z-50 bg-bg flex items-center justify-center p-4">
+          <div className="w-full max-w-[400px] rounded-sheet bg-card border border-line p-8 text-center space-y-6">
+            <div className="flex justify-center py-2">
+              <PassportStamp
+                locationId={location.id}
+                locationName={location.name}
+                region={location.region}
+                timestamp={stampedTimestamp}
+                size={168}
+                slamAnimation
+              />
             </div>
-
             <div className="space-y-2">
-              <h2 className="font-display text-3xl tracking-tight text-ink-black">
-                도장이 찍혔어요
-              </h2>
-              <p className="text-xs text-ink-black/80 max-w-[40ch] mx-auto">
-                {location.name} 방문 기록이 온체인 여권에 날인되었습니다.
-              </p>
+              <h2 className="text-2xl font-extrabold text-ink">도장을 받았어요</h2>
+              <p className="text-sm text-muted">{location.name} 방문이 여권에 기록됐어요.</p>
             </div>
-
-            <div className="space-y-3 pt-2">
-              <Link
-                href="/passport"
-                className="block w-full py-3 bg-cover-navy text-paper text-sm font-bold rounded-[2px]"
-              >
+            <div className="space-y-2.5">
+              <Link href="/passport" className="block w-full py-4 rounded-btn bg-point text-white text-base font-extrabold">
                 내 여권 보기
               </Link>
-
+              <Link href="/" className="block w-full py-3.5 rounded-btn border border-line text-sm font-semibold text-ink">
+                지도로 돌아가기
+              </Link>
               <a
                 href={`https://sepolia.etherscan.io/tx/${txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-block font-mono text-[11px] text-ink-black/60 underline underline-offset-4"
+                className="inline-block pt-1 text-xs font-semibold text-muted underline underline-offset-4"
               >
-                Etherscan에서 트랜잭션 확인 ({txHash.slice(0, 10)}...)
+                트랜잭션 보기
               </a>
             </div>
           </div>
         </div>
       )}
 
-      {/* 모바일(390px) 기준, 데스크톱에서는 여권 단일 면 폭(480px)으로 제한 */}
-      <div className="max-w-[480px] mx-auto border-2 border-cover-navy bg-paper passport-guilloche-sheet">
-        {/* 상단 명소 헤더 */}
-        <header className="p-5 border-b-2 border-cover-navy bg-paper/90 space-y-3">
-          <div className="flex items-center justify-between text-xs">
-            <Link href="/" className="text-ink-black/70 underline underline-offset-4">
-              지도로 돌아가기
-            </Link>
-            <span className="font-mono text-xs text-ink-black">
-              {Boolean(alreadyVisited) ? "방문 도장 있음" : "첫 방문"}
-            </span>
-          </div>
+      <div className="space-y-4">
+        <Link href="/" className="inline-block text-sm font-semibold text-muted">
+          지도로 돌아가기
+        </Link>
 
-          <div>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <h1 className="font-display text-3xl tracking-tight text-ink-black">
-                {location.name}
-              </h1>
-              <RegionTag region={location.region} />
-            </div>
-            <p className="text-xs text-ink-black/80 mt-1 max-w-[40ch] leading-relaxed">
-              {location.description}
-            </p>
+        {/* 명소 */}
+        <header className="rounded-card bg-card border border-line p-5 space-y-2">
+          <div className="flex items-center gap-2">
+            <RegionTag region={location.region} />
+            {Boolean(alreadyVisited) && (
+              <span className="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-lemon text-[11px] font-extrabold text-ink">
+                <Check className="w-3 h-3" strokeWidth={3} aria-hidden="true" />
+                이미 도장이 있어요
+              </span>
+            )}
           </div>
+          <h1 className="text-2xl font-extrabold text-ink leading-tight">{location.name}</h1>
+          <p className="text-sm text-muted leading-relaxed">{location.description}</p>
         </header>
 
-        {/* 지갑 미연결 / 네트워크 불일치 안내 */}
+        {/* 지갑 미연결 / 네트워크 불일치 */}
         {!isConnected ? (
-          <div className="p-5 border-b border-guilloche bg-paper flex items-center justify-between gap-3">
-            <p className="text-xs text-ink-black max-w-[40ch]">
-              도장을 찍으려면 먼저 지갑을 연결하세요.
-            </p>
+          <div className="rounded-card bg-card border border-line p-4 flex items-center justify-between gap-3">
+            <p className="text-sm text-ink">도장을 찍으려면 지갑을 연결해 주세요.</p>
             <button
               type="button"
               onClick={() => connect({ connector: connectors[0] })}
-              disabled={isConnecting}
-              className="px-3 py-2 bg-cover-navy text-paper text-xs font-semibold rounded-[2px] shrink-0"
+              disabled={isConnecting || connectors.length === 0}
+              className="shrink-0 h-10 px-4 rounded-btn bg-ink text-white text-sm font-extrabold disabled:opacity-50"
             >
-              {isConnecting ? "연결 중" : "지갑 연결하기"}
+              {isConnecting ? "연결 중" : "지갑 연결"}
             </button>
           </div>
         ) : isWrongNetwork ? (
-          <div className="p-5 border-b border-guilloche bg-ink-red text-paper flex items-center justify-between gap-3">
-            <p className="text-xs max-w-[40ch]">
-              네트워크가 Sepolia가 아닙니다. Sepolia로 전환하세요.
-            </p>
+          <div className="rounded-card bg-lemon border border-ink p-4 flex items-center justify-between gap-3">
+            <p className="text-sm text-ink">Sepolia 네트워크가 아니에요. 바꾸면 도장을 찍을 수 있어요.</p>
             <button
               type="button"
               onClick={() => switchChain({ chainId: sepolia.id })}
               disabled={isSwitching}
-              className="px-3 py-2 bg-paper text-ink-black text-xs font-semibold rounded-[2px] shrink-0"
+              className="shrink-0 h-10 px-4 rounded-btn bg-ink text-white text-sm font-extrabold disabled:opacity-50"
             >
-              {isSwitching ? "전환 중" : "Sepolia로 전환하기"}
+              {isSwitching ? "바꾸는 중" : "전환하기"}
             </button>
           </div>
         ) : null}
 
-        {/* 1단계: 현재 위치 확인 및 서명 발급 */}
-        <section className="p-5 border-b border-guilloche space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg text-ink-black">1. 위치 확인</h2>
+        {/* 위치 */}
+        <section className="rounded-card bg-card border border-line p-5 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-extrabold text-ink">내 위치</h2>
             <div className="flex items-center gap-2">
+              {DEMO_MODE && (
+                <button
+                  type="button"
+                  onClick={isMockMode ? disableMock : enableMockAtCurrentLocation}
+                  aria-pressed={isMockMode}
+                  className={`h-8 px-3 rounded-full border text-xs font-semibold ${
+                    isMockMode ? "bg-lemon border-lemon text-ink" : "bg-card border-line text-muted"
+                  }`}
+                >
+                  {isMockMode ? "데모 위치 사용 중" : "데모"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={requestRealGps}
                 disabled={gpsLoading}
-                className="px-2 py-1 border border-guilloche text-[11px] text-ink-black bg-paper rounded-[2px]"
+                className="h-8 px-3 rounded-full border border-line text-xs font-semibold text-ink flex items-center gap-1 disabled:opacity-50"
               >
-                {gpsLoading ? "확인 중" : "내 위치 새로고침"}
-              </button>
-              <button
-                type="button"
-                onClick={isMockMode ? disableMock : enableMockAtCurrentLocation}
-                aria-pressed={isMockMode}
-                className={`px-2 py-1 border text-[11px] font-mono rounded-[2px] ${
-                  isMockMode
-                    ? "bg-cover-navy text-foil-gold border-cover-navy"
-                    : "bg-paper text-ink-black border-guilloche"
-                }`}
-              >
-                {isMockMode ? "모의 위치 켜짐" : "모의 위치 꺼짐"}
+                <LocateFixed className="w-3.5 h-3.5" aria-hidden="true" />
+                {gpsLoading ? "찾는 중" : "다시 찾기"}
               </button>
             </div>
           </div>
 
-          {/* 좌표 및 거리 데이터 표 */}
-          <div className="border border-guilloche bg-paper p-3 space-y-1.5 font-mono text-xs">
-            <div className="flex justify-between">
-              <span className="font-sans text-ink-black/70">명소 좌표</span>
-              <span>
-                {location.lat.toFixed(4)}, {location.lng.toFixed(4)}
-              </span>
+          {distanceMeters === null ? (
+            <p className="text-sm text-muted">내 위치를 확인하는 중이에요.</p>
+          ) : isWithinRadius ? (
+            <div className="space-y-0.5">
+              <p className="text-lg font-extrabold text-ink">도장을 찍을 수 있는 거리예요</p>
+              <p className="text-sm text-muted tabular-nums">
+                명소까지 {formatDistance(distanceMeters)}, {location.radiusMeter}m 안이면 찍을 수 있어요.
+              </p>
             </div>
-            <div className="flex justify-between">
-              <span className="font-sans text-ink-black/70">내 좌표</span>
-              <span>
-                {userCoords
-                  ? `${userCoords.lat.toFixed(4)}, ${userCoords.lng.toFixed(4)}`
-                  : "확인 중"}
-              </span>
+          ) : (
+            <div className="space-y-0.5">
+              <p className="text-lg font-extrabold text-ink tabular-nums">명소까지 {formatDistance(distanceMeters)} 남았어요</p>
+              <p className="text-sm text-muted tabular-nums">{location.radiusMeter}m 안으로 가까이 가 주세요.</p>
             </div>
-            <div className="flex justify-between pt-1 border-t border-guilloche/50">
-              <span className="font-sans text-ink-black/70">떨어진 거리</span>
-              <span
-                className={`font-semibold ${
-                  isWithinRadius ? "text-ink-teal" : "text-ink-red"
-                }`}
-              >
-                {distanceMeters !== null
-                  ? `${distanceMeters}m (허용 ${location.radiusMeter}m)`
-                  : "계산 중"}
-              </span>
-            </div>
-          </div>
-
-          {gpsError && (
-            <p className="text-xs text-ink-red max-w-[40ch]">{gpsError}</p>
           )}
 
-          <p className="text-[11px] text-ink-black/70 max-w-[40ch]">
-            도장 찍기를 누르면 이 위치로 서버 확인을 받아요.
-          </p>
+          {gpsError && <p className="text-sm text-danger">{gpsError}</p>}
         </section>
 
-        {/* 2단계: 사진 + 메모 작성 후 도장 찍기 (업로드 -> 서명 -> recordVisit) */}
-        <section className="p-5 space-y-4">
-          <h2 className="font-display text-lg text-ink-black">2. 사진과 기록 남기기</h2>
+        {/* 사진 + 한 줄 기록 */}
+        <section className="rounded-card bg-card border border-line p-5 space-y-4">
+          <h2 className="text-base font-extrabold text-ink">사진과 한 줄</h2>
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handlePhotoChange}
+            disabled={isBusy}
+            className="sr-only"
+            aria-label="도장과 함께 남길 사진 고르기"
+          />
 
-          {/* 사진 선택(필수) 및 미리보기 */}
-          <div className="space-y-2">
-            <span className="block text-xs text-ink-black/80">
-              도장 옆에 붙일 사진 <span className="text-ink-red">(필수)</span>
-            </span>
-            <input
-              ref={photoInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={handlePhotoChange}
-              disabled={isBusy}
-              className="sr-only"
-              aria-label="도장 옆에 붙일 사진 고르기"
-            />
-
-            {photoPreviewUrl ? (
-              <div className="flex items-end gap-5 pt-3 pl-2">
-                <PastedPhoto
-                  src={photoPreviewUrl}
-                  alt={`${location.name} 사진 미리보기`}
-                  locationId={location.id}
-                  timestamp={stampedTimestamp}
-                  className="w-32 h-40"
-                />
-                <div className="space-y-1.5">
-                  {uploadedPhoto?.file === photoFile && (
-                    <p className="font-mono text-[11px] text-ink-teal">업로드 완료</p>
-                  )}
-                  <button
-                    type="button"
-                    onClick={openPhotoPicker}
-                    disabled={isBusy}
-                    className="px-3 py-2 border border-guilloche bg-paper text-xs text-ink-black rounded-[2px] disabled:opacity-40"
-                  >
-                    다른 사진 고르기
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={openPhotoPicker}
-                disabled={isBusy}
-                className="w-full max-w-[40ch] py-6 border border-dashed border-cover-navy/60 bg-paper text-xs text-ink-black rounded-[2px] disabled:opacity-40"
+          {photoPreviewUrl ? (
+            <div className="flex items-end gap-5 pt-1">
+              <span
+                className="sticker block w-32 h-40 rounded-card overflow-hidden bg-bg"
+                style={{ "--tilt": "-3deg" } as React.CSSProperties}
               >
-                사진 고르기
-                <span className="block mt-1 font-mono text-[11px] text-ink-black/60">
-                  JPG · PNG · WEBP
-                </span>
-              </button>
-            )}
-          </div>
+                {/* eslint-disable-next-line @next/next/no-img-element -- 로컬 미리보기 blob URL */}
+                <img src={photoPreviewUrl} alt={`${location.name} 사진 미리보기`} className="w-full h-full object-cover" />
+              </span>
+              <div className="space-y-2">
+                {uploadedPhoto?.file === photoFile && (
+                  <p className="inline-flex items-center gap-1 text-xs font-semibold text-ink">
+                    <Check className="w-3.5 h-3.5" strokeWidth={3} aria-hidden="true" />
+                    올렸어요
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={openPhotoPicker}
+                  disabled={isBusy}
+                  className="block h-10 px-4 rounded-btn border border-line text-sm font-semibold text-ink disabled:opacity-40"
+                >
+                  다른 사진 고르기
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={openPhotoPicker}
+              disabled={isBusy}
+              className="w-full py-8 rounded-card border-2 border-dashed border-line flex flex-col items-center gap-1.5 text-ink disabled:opacity-40"
+            >
+              <ImagePlus className="w-6 h-6 text-muted" aria-hidden="true" />
+              <span className="text-sm font-semibold">사진 고르기</span>
+              <span className="text-xs text-muted">JPG, PNG, WEBP 사진</span>
+            </button>
+          )}
 
-          <div>
-            <label className="block text-xs text-ink-black/80 mb-1.5">
-              비자 페이지에 남길 한줄 기록
-            </label>
+          <label className="block space-y-1.5">
+            <span className="block text-sm font-semibold text-ink">여권에 남길 한 줄</span>
             <textarea
               rows={3}
               value={memo}
               onChange={(e) => setMemo(e.target.value)}
-              placeholder={`${location.name}에서 남길 짧은 기록을 적어주세요.`}
+              placeholder={`${location.name}에서 남기고 싶은 한 줄을 적어 주세요.`}
               disabled={isBusy}
-              className="w-full p-3 text-sm bg-paper border border-guilloche rounded-[2px] focus:outline-none focus:border-cover-navy text-ink-black max-w-[40ch]"
+              className="w-full p-3 text-sm bg-bg border border-line rounded-btn text-ink placeholder:text-muted focus:outline-none focus:border-point"
             />
-          </div>
+          </label>
+        </section>
 
-          {/* 진행 단계: 사진 업로드 중 -> 서명 받는 중 -> 지갑 승인 대기 -> 블록 확정 대기 */}
-          {currentProgressKey && (
-            <ol className="border border-guilloche bg-paper p-3 space-y-1.5 font-mono text-xs" aria-live="polite">
-              {PROGRESS_STEPS.map((item, index) => {
-                const currentIndex = PROGRESS_STEPS.findIndex((s) => s.key === currentProgressKey);
-                const state =
-                  index < currentIndex ? "done" : index === currentIndex ? "current" : "pending";
-                return (
-                  <li
-                    key={item.key}
-                    aria-current={state === "current" ? "step" : undefined}
-                    className={`flex items-center gap-2 ${
+        {/* 스텝: 사진, 서명, 승인, 확정 */}
+        <section className="rounded-card bg-card border border-line p-5 space-y-4" aria-live="polite">
+          <ol className="flex items-start">
+            {PROGRESS_STEPS.map((item, index) => {
+              const state = index < currentStepIndex ? "done" : index === currentStepIndex ? "current" : "pending";
+              return (
+                <li
+                  key={item.key}
+                  aria-current={state === "current" ? "step" : undefined}
+                  className="flex-1 flex flex-col items-center gap-1.5 relative"
+                >
+                  {index > 0 && (
+                    <span
+                      className={`absolute top-3.5 right-1/2 w-full h-0.5 z-0 ${index <= currentStepIndex ? "bg-point" : "bg-line"}`}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span
+                    className={`relative z-10 w-7 h-7 rounded-full flex items-center justify-center text-xs font-extrabold tabular-nums ${
                       state === "done"
-                        ? "text-ink-teal"
+                        ? "bg-point text-white"
                         : state === "current"
-                        ? "text-ink-black font-semibold"
-                        : "text-ink-black/40"
+                          ? "bg-white text-point border-2 border-point"
+                          : "bg-bg text-muted border border-line"
                     }`}
                   >
-                    <span className="w-4 text-center">
-                      {state === "done" ? "✓" : state === "current" ? "▶" : "·"}
-                    </span>
-                    <span>
-                      {index + 1}. {item.label}
-                    </span>
-                  </li>
-                );
-              })}
-              {currentProgressKey === "wallet" && (
-                <li className="pt-1 font-sans text-[11px] text-ink-black/70">
-                  MetaMask에서 트랜잭션을 승인하세요.
+                    {state === "done" ? <Check className="w-4 h-4" strokeWidth={3} aria-hidden="true" /> : index + 1}
+                  </span>
+                  <span className={`text-xs ${state === "pending" ? "text-muted" : "text-ink font-semibold"}`}>{item.short}</span>
                 </li>
-              )}
-            </ol>
-          )}
+              );
+            })}
+          </ol>
+
+          {currentStep && <p className="text-center text-sm font-semibold text-ink">{currentStep.status}</p>}
 
           {displayedError && !isBusy && (
-            <div className="border border-ink-red bg-paper p-3 space-y-2.5 max-w-[40ch]">
-              <p className="text-xs text-ink-red">{displayedError.message}</p>
-              {displayedError.kind === "photo-format" || displayedError.kind === "photo-size" ? (
-                <button
-                  type="button"
-                  onClick={openPhotoPicker}
-                  className="px-3 py-1.5 bg-cover-navy text-paper text-xs font-semibold rounded-[2px]"
-                >
-                  다른 사진 고르기
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleStamp}
-                  className="px-3 py-1.5 bg-cover-navy text-paper text-xs font-semibold rounded-[2px]"
-                >
-                  다시 시도하기
-                </button>
-              )}
+            <div role="alert" className="rounded-btn bg-bg p-3.5 space-y-2.5">
+              <p className="text-sm text-danger">{displayedError.message}</p>
+              <button
+                type="button"
+                onClick={displayedError.kind === "photo-format" || displayedError.kind === "photo-size" ? openPhotoPicker : handleStamp}
+                className="h-9 px-4 rounded-btn bg-ink text-white text-sm font-extrabold"
+              >
+                {displayedError.kind === "photo-format" || displayedError.kind === "photo-size" ? "다른 사진 고르기" : "다시 시도"}
+              </button>
             </div>
           )}
 
@@ -772,13 +736,9 @@ export default function CheckInPage() {
             type="button"
             onClick={handleStamp}
             disabled={!isConnected || isWrongNetwork || !userCoords || !photoFile || isBusy}
-            className="w-full py-3 bg-cover-navy text-foil-gold text-sm font-bold rounded-[2px] disabled:opacity-40"
+            className="w-full py-4 rounded-btn bg-point text-white text-base font-extrabold disabled:opacity-40"
           >
-            {currentProgressKey
-              ? `${PROGRESS_STEPS.find((s) => s.key === currentProgressKey)?.label}...`
-              : !photoFile
-              ? "사진을 고르면 도장을 찍을 수 있어요"
-              : "도장 찍기"}
+            {currentStep ? currentStep.status : !photoFile ? "사진을 고르면 찍을 수 있어요" : "도장 찍기"}
           </button>
         </section>
       </div>

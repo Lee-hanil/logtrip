@@ -9,6 +9,7 @@ import { RegionChips, type ChipProgress } from "@/components/map/RegionChips";
 import { MapControls } from "@/components/map/MapControls";
 import { SpotSheet, getSheetHeights, type SheetSnap } from "@/components/map/SpotSheet";
 import { type SpotView } from "@/components/map/SpotCard";
+import { DEMO_MODE, MOCK_COORDS_KEY } from "@/config/demo";
 import { useLocations } from "@/hooks/useLocations";
 import { useRegions } from "@/hooks/useRegions";
 import { calculateDistanceMeters } from "@/utils/haversine";
@@ -27,9 +28,6 @@ import { CLUSTER_CALCULATOR, CLUSTER_STYLES, getPinMarker } from "@/utils/stampM
 
 type Coords = { lat: number; lng: number };
 type Bounds = { minLat: number; maxLat: number; minLng: number; maxLng: number };
-
-// 데모 모드에서만 모의 위치(데모 위치)를 쓸 수 있음
-const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
 // 대한민국 전체 (첫 진입과 "전체" 칩)
 const KOREA_CENTER: Coords = { lat: 35.9, lng: 127.8 };
@@ -71,8 +69,6 @@ function projectToFallbackMap(lat: number, lng: number, b: Bounds): { x: number;
     y: Math.max(20, Math.min(80, y)),
   };
 }
-
-const MOCK_COORDS_KEY = "logtrip_mock_coords";
 
 function readSavedMockCoords(): Coords | null {
   try {
