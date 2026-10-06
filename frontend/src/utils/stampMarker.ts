@@ -1,76 +1,83 @@
-// 지도용 스티커 마커 이미지(SVG data URL)와 클러스터 스타일.
+// 지도용 스티커 핀 이미지(SVG data URL)와 클러스터 스타일.
 // kakao.maps.MarkerClusterer는 공식적으로 kakao.maps.Marker만 받으므로
-// 스티커 모양을 Marker 이미지로 그립니다. 색은 theme/regions.ts의 지역색.
+// 핀 모양을 Marker 이미지로 그립니다. 색은 theme/regions.ts의 지역색.
 
 import { getRegionColor } from "@/theme/regions";
 
 const INK = "#14193A";
 
-// 스티커 기울기 (-8° ~ +8°)
+// 핀 기울기 (-6° ~ +6°). 핀 끝을 축으로 돌려 좌표는 그대로 둡니다.
 export function getSpotRotation(locationId: number): number {
-  return ((locationId * 7) % 17) - 8;
+  return ((locationId * 7) % 13) - 6;
 }
 
-export const STAMP_MARKER_SIZE = 40;
-export const STAMP_MARKER_SELECTED_SIZE = 48;
+// 핀 머리 반지름
+const PIN_RADIUS = 11;
+const PIN_SELECTED_RADIUS = 13.5;
+// 기울기, 그림자, 선택 후광이 잘리지 않도록 둘레에 남기는 여백
+const PIN_PAD = 10;
 
-// <img>로 그려지는 SVG는 웹폰트를 못 불러오므로 시스템 한글 폰트를 지정
-const MARKER_FONT_FAMILY = "'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
-
-function escapeXml(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export interface PinMarker {
+  url: string;
+  width: number;
+  height: number;
+  // 핀 끝(좌표가 가리키는 점)의 이미지 내 위치
+  anchorX: number;
+  anchorY: number;
 }
 
 /**
- * 방문한 곳: 지역색 채움 + 두꺼운 흰 테두리 (스티커)
- * 안 가본 곳: 흰 바탕 + 안쪽 지역색 링
- * 선택된 곳: 크기를 키우고 바깥에 잉크 네이비 링
- * 아래로 짧은 그림자를 깔아 붙인 스티커처럼 보이게 합니다.
+ * 글자 없는 물방울 모양 스티커 핀.
+ * 방문한 곳: 지역색 채움 + 흰 테두리 + 체크
+ * 안 가본 곳: 연한 지역색 + 흰 테두리 + 안쪽 지역색 점선 링
+ * 선택된 곳: 조금 크게 + 지역색 반투명 후광 (튀는 모션 없음)
  */
-export function getStampMarkerSvg(
-  loc: { id: number; name: string; region?: string },
+export function getPinMarker(
+  loc: { id: number; region?: string },
   { visited, selected }: { visited: boolean; selected: boolean }
-): string {
-  const size = selected ? STAMP_MARKER_SELECTED_SIZE : STAMP_MARKER_SIZE;
-  const c = size / 2;
+): PinMarker {
   const color = getRegionColor(loc.region);
-  // 바깥 링/그림자 자리를 남긴 스티커 반지름
-  const r = selected ? c - 5 : c - 3;
-  const label = escapeXml(loc.name.slice(0, 3));
-  const fontSize = selected ? 12 : 10.5;
+  const r = selected ? PIN_SELECTED_RADIUS : PIN_RADIUS;
+  const width = Math.round(2 * (r + PIN_PAD));
+  const cx = width / 2;
+  const cy = r + PIN_PAD;
+  const tipY = cy + r * 1.6;
+  const height = Math.ceil(tipY + 4);
 
-  const selectionRing = selected
-    ? `<circle cx="${c}" cy="${c}" r="${c - 1.25}" fill="none" stroke="${INK}" stroke-width="2.5"/>`
+  const pinPath = (dy = 0) =>
+    `M ${cx} ${tipY + dy} ` +
+    `C ${cx - r * 0.35} ${tipY - r * 0.45 + dy}, ${cx - r} ${cy + r * 0.55 + dy}, ${cx - r} ${cy + dy} ` +
+    `A ${r} ${r} 0 1 1 ${cx + r} ${cy + dy} ` +
+    `C ${cx + r} ${cy + r * 0.55 + dy}, ${cx + r * 0.35} ${tipY - r * 0.45 + dy}, ${cx} ${tipY + dy} Z`;
+
+  const halo = selected
+    ? `<circle cx="${cx}" cy="${cy}" r="${r + 6}" fill="${color.fill}" fill-opacity="0.28"/>`
     : "";
 
-  const shadow = `<circle cx="${c}" cy="${c + 1.5}" r="${r}" fill="${INK}" fill-opacity="0.16"/>`;
+  const shadow = `<path d="${pinPath(1.5)}" fill="${INK}" fill-opacity="0.16"/>`;
 
-  const body = visited
-    ? `<circle cx="${c}" cy="${c}" r="${r}" fill="${color.fill}" stroke="#FFFFFF" stroke-width="3"/>`
-    : `<circle cx="${c}" cy="${c}" r="${r}" fill="#FFFFFF"/>` +
-      `<circle cx="${c}" cy="${c}" r="${r - 3.5}" fill="none" stroke="${color.fill}" stroke-width="2.5"/>`;
+  const body = `<path d="${pinPath()}" fill="${visited ? color.fill : color.tint}" stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round"/>`;
 
-  const text =
-    `<text x="${c}" y="${c}" dy="0.36em" text-anchor="middle" ` +
-    `font-family="${MARKER_FONT_FAMILY}" font-size="${fontSize}" font-weight="800" ` +
-    `letter-spacing="-0.4" fill="${color.on}">${label}</text>`;
+  const mark = visited
+    ? `<path d="M ${cx - r * 0.42} ${cy + r * 0.02} L ${cx - r * 0.1} ${cy + r * 0.34} L ${cx + r * 0.45} ${cy - r * 0.3}" ` +
+      `fill="none" stroke="${color.on}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`
+    : `<circle cx="${cx}" cy="${cy}" r="${r - 4.5}" fill="none" stroke="${color.fill}" stroke-width="2" stroke-dasharray="3 2.4"/>`;
 
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">` +
-    selectionRing +
-    `<g transform="rotate(${getSpotRotation(loc.id)} ${c} ${c})">${shadow}${body}${text}</g>` +
-    `</svg>`
-  );
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
+    `<g transform="rotate(${getSpotRotation(loc.id)} ${cx} ${tipY})">${halo}${shadow}${body}${mark}</g>` +
+    `</svg>`;
+
+  return {
+    url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
+    width,
+    height,
+    anchorX: cx,
+    anchorY: tipY,
+  };
 }
 
-export function getStampMarkerDataUrl(
-  loc: { id: number; name: string; region?: string },
-  state: { visited: boolean; selected: boolean }
-): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(getStampMarkerSvg(loc, state))}`;
-}
-
-// 클러스터: 잉크 네이비 원 + 두꺼운 흰 테두리, 흰 숫자 (5개 미만 / 15개 미만 / 그 이상)
+// 클러스터: 잉크 네이비 원 + 두꺼운 흰 테두리, Pretendard 굵은 흰 숫자 (5개 미만 / 15개 미만 / 그 이상)
 export const CLUSTER_CALCULATOR = [5, 15];
 
 export const CLUSTER_STYLES = [38, 46, 54].map((size) => ({
@@ -83,7 +90,7 @@ export const CLUSTER_STYLES = [38, 46, 54].map((size) => ({
   boxShadow: "0 2px 0 rgba(20, 25, 58, 0.16)",
   color: "#FFFFFF",
   textAlign: "center",
-  fontFamily: "inherit",
+  fontFamily: "'Pretendard Variable', Pretendard, sans-serif",
   fontVariantNumeric: "tabular-nums",
   fontSize: size >= 54 ? "15px" : "13px",
   fontWeight: "800",

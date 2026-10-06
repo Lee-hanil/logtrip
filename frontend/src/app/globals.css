@@ -60,24 +60,14 @@ body {
 
 /* 모션은 세 가지뿐: 하단 시트 스프링, 도장 쾅, 여권 표지 열림 */
 
-/* 모션 1: 하단 시트가 아래에서 올라와 살짝 튕기고 멈춤 */
-@keyframes sheetUp {
-  0% {
-    transform: translateY(100%);
-  }
-  62% {
-    transform: translateY(-3%);
-  }
-  82% {
-    transform: translateY(1%);
-  }
-  100% {
-    transform: translateY(0);
-  }
+/* 모션 1: 하단 시트가 스냅 단계로 붙을 때 살짝 넘쳤다 돌아오는 스프링 (드래그 중에는 끔) */
+.sheet-spring {
+  transition: transform 0.5s cubic-bezier(0.22, 1.18, 0.36, 1);
 }
 
-.animate-sheet-up {
-  animation: sheetUp 0.45s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+/* 시트 위에 붙은 지도 컨트롤이 시트와 같은 곡선으로 따라 움직임 */
+.sheet-follow {
+  transition: bottom 0.5s cubic-bezier(0.22, 1.18, 0.36, 1);
 }
 
 /* 모션 2: 도장(스티커)이 커진 상태에서 쾅 붙고 살짝 흔들린 뒤 멈춤. 최종 투명도는 요소 자체 값을 따름 */
@@ -125,9 +115,9 @@ body {
 
 /* prefers-reduced-motion이면 모든 모션을 끄고 결과만 바로 보여줌 */
 @media (prefers-reduced-motion: reduce) {
-  .animate-sheet-up {
-    animation: none !important;
-    transform: none !important;
+  .sheet-spring,
+  .sheet-follow {
+    transition: none !important;
   }
   .animate-stamp-slam {
     animation: none !important;

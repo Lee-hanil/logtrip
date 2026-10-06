@@ -17,7 +17,7 @@ export function LocationsStatus({
   if (!isError) {
     return (
       <div className={`flex items-center justify-center ${className}`}>
-        <p className="font-mono text-xs text-ink-black">명소 목록을 불러오는 중이에요.</p>
+        <p className="text-sm font-semibold text-muted">명소 목록을 불러오는 중이에요.</p>
       </div>
     );
   }
@@ -27,14 +27,14 @@ export function LocationsStatus({
       role="alert"
       className={`flex flex-col items-center justify-center gap-3 text-center ${className}`}
     >
-      <p className="text-sm text-ink-red max-w-[40ch]">
-        명소 목록을 불러오지 못했어요. 백엔드 서버 상태를 확인하고 다시 시도하세요.
+      <p className="text-sm text-ink max-w-[40ch] leading-relaxed">
+        명소 목록을 불러오지 못했어요. 백엔드 서버가 켜져 있는지 확인하고 다시 시도해 주세요.
       </p>
       <button
         type="button"
         onClick={onRetry}
         disabled={isRetrying}
-        className="px-4 py-2 bg-cover-navy text-paper text-xs font-semibold rounded-[2px] disabled:opacity-50"
+        className="h-11 px-5 rounded-btn bg-ink text-white text-sm font-extrabold disabled:opacity-50"
       >
         {isRetrying ? "불러오는 중" : "다시 시도"}
       </button>
