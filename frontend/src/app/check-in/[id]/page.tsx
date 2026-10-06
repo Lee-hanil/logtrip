@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -20,68 +20,37 @@ import {
   SEPOLIA_CHAIN_ID,
 } from "@/config/contract";
 import { PassportStamp } from "@/components/PassportStamp";
+import { PastedPhoto } from "@/components/PastedPhoto";
+import { LocationsStatus } from "@/components/LocationsStatus";
+import { useLocations } from "@/hooks/useLocations";
+import { MAX_PHOTO_BYTES, isAcceptedPhotoType, resizePhotoToJpeg } from "@/utils/image";
 
-// 추후 Pinata IPFS 사진 업로드 연동 시 교체할 임시 상수
-const PLACEHOLDER_PHOTO_IPFS = "ipfs://placeholder";
+// 도장 찍기 진행 단계: 사진 업로드 -> 서명 받기 -> 지갑 승인 -> 블록 확정
+type StampStep = "idle" | "uploading" | "signing" | "wallet";
 
-const DEFAULT_LOCATIONS: LocationItem[] = [
-  {
-    id: 1,
-    name: "경포해변",
-    description: "동해안 최대의 해변이자 소나무 숲이 아름다운 강릉의 대표 명소",
-    lat: 37.8055,
-    lng: 128.9078,
-    radiusMeter: 100,
-  },
-  {
-    id: 2,
-    name: "안목해변 커피거리",
-    description: "바다를 바라보며 커피를 즐길 수 있는 대한민국 대표 커피거리",
-    lat: 37.7718,
-    lng: 128.9482,
-    radiusMeter: 100,
-  },
-  {
-    id: 3,
-    name: "정동진역",
-    description: "세계에서 바다와 가장 가까운 간이역이자 일출 명소",
-    lat: 37.6918,
-    lng: 129.0325,
-    radiusMeter: 100,
-  },
-  {
-    id: 4,
-    name: "오죽헌",
-    description: "신사임당과 율곡 이이가 태어난 유서 깊은 조선시대 고택",
-    lat: 37.7792,
-    lng: 128.8797,
-    radiusMeter: 100,
-  },
-  {
-    id: 5,
-    name: "강릉 선교장",
-    description: "조선 후기의 전형적인 사대부 저택으로 한국 전통 가옥의 미를 간직한 곳",
-    lat: 37.7865,
-    lng: 128.8872,
-    radiusMeter: 100,
-  },
-  {
-    id: 6,
-    name: "하슬라아트월드",
-    description: "동해바다를 배경으로 다양한 현대미술품과 조각공원이 어우러진 복합예술공간",
-    lat: 37.7081,
-    lng: 129.0116,
-    radiusMeter: 100,
-  },
-  {
-    id: 7,
-    name: "강릉 중앙시장",
-    description: "강릉의 전통과 다양한 먹거리가 가득한 대표 전통시장",
-    lat: 37.754,
-    lng: 128.8988,
-    radiusMeter: 100,
-  },
-];
+const PROGRESS_STEPS = [
+  { key: "uploading", label: "사진 업로드 중" },
+  { key: "signing", label: "서명 받는 중" },
+  { key: "wallet", label: "지갑 승인 대기" },
+  { key: "confirming", label: "블록 확정 대기" },
+] as const;
+
+type FlowErrorKind = "photo-format" | "photo-size" | "photo-upload" | "general";
+
+interface FlowError {
+  kind: FlowErrorKind;
+  message: string;
+}
+
+const PHOTO_FORMAT_ERROR = "JPG, PNG, WEBP 사진만 올릴 수 있어요. 다른 사진을 고르세요.";
+const PHOTO_SIZE_ERROR = "사진이 5MB를 넘어요. 더 작은 사진을 고르세요.";
+const PHOTO_UPLOAD_ERROR = "사진을 올리지 못했어요. 네트워크를 확인하고 다시 누르세요.";
+
+class FlowFailure extends Error {
+  constructor(public kind: FlowErrorKind, message: string) {
+    super(message);
+  }
+}
 
 /**
  * 에러 상황을 사과 없이 원인과 해결 방법으로 안내하는 한국어 변환 함수
@@ -109,15 +78,15 @@ function parseTransactionError(error: unknown, currentChainId?: number): string 
   }
 
   if (lower.includes("signature expired")) {
-    return "위치 확인 서명의 유효시간 5분이 지났어요. 위치 확인을 다시 진행하세요.";
+    return "위치 확인 서명의 유효시간 5분이 지났어요. 다시 시도하면 새 서명을 받아요.";
   }
 
   if (lower.includes("nonce already used")) {
-    return "이미 도장을 찍는 데 사용한 서명이에요. 위치 확인을 다시 눌러 새 서명을 받으세요.";
+    return "이미 도장을 찍는 데 사용한 서명이에요. 다시 시도하면 새 서명을 받아요.";
   }
 
   if (lower.includes("invalid signature") || lower.includes("ecdsainvalidsignature")) {
-    return "서명한 지갑 주소와 현재 지갑 주소가 달라요. 같은 지갑으로 위치 확인을 다시 진행하세요.";
+    return "서명한 지갑 주소와 현재 지갑 주소가 달라요. 같은 지갑으로 다시 시도하세요.";
   }
 
   return `트랜잭션을 처리하지 못했어요. 네트워크 상태를 확인하고 다시 시도하세요. (${rawMessage})`;
@@ -133,24 +102,33 @@ export default function CheckInPage() {
 
   const isWrongNetwork = isConnected && chainId !== SEPOLIA_CHAIN_ID;
 
-  const [location, setLocation] = useState<LocationItem | null>(null);
-  const [loadingLocation, setLoadingLocation] = useState(true);
+  const {
+    isLoading: loadingLocations,
+    isError: locationsError,
+    isRetrying: retryingLocations,
+    retry: retryLocations,
+    getLocation,
+  } = useLocations();
+  const location = getLocation(locationId) ?? null;
 
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [isMockMode, setIsMockMode] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
 
-  const [verifyingGps, setVerifyingGps] = useState(false);
-  const [verifyError, setVerifyError] = useState<string | null>(null);
-  const [verifyResult, setVerifyResult] = useState<VerifyVisitResponse | null>(null);
-  const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
-
   const [memo, setMemo] = useState("");
-  const [txValidationError, setTxValidationError] = useState<string | null>(null);
   const [stampedTimestamp, setStampedTimestamp] = useState<number>(() =>
     Math.floor(Date.now() / 1000)
   );
+
+  // 사진 선택 / 미리보기 / 업로드 완료 CID (같은 사진이면 재시도 시 다시 올리지 않음)
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [uploadedPhoto, setUploadedPhoto] = useState<{ file: File; cid: string } | null>(null);
+
+  const [step, setStep] = useState<StampStep>("idle");
+  const [flowError, setFlowError] = useState<FlowError | null>(null);
 
   const { data: alreadyVisited, refetch: refetchVisited } = useReadContract({
     address: TRAVEL_LOG_ADDRESS,
@@ -162,26 +140,7 @@ export default function CheckInPage() {
     },
   });
 
-  const { data: isCurrentNonceUsed, refetch: refetchNonceUsed } = useReadContract({
-    address: TRAVEL_LOG_ADDRESS,
-    abi: TRAVEL_LOG_ABI,
-    functionName: "isNonceUsed",
-    args:
-      address && verifyResult
-        ? [address, BigInt(verifyResult.nonce)]
-        : undefined,
-    query: {
-      enabled: Boolean(address && verifyResult?.nonce),
-    },
-  });
-
-  const {
-    data: txHash,
-    writeContract,
-    isPending: isWaitingWalletApproval,
-    error: writeError,
-    reset: resetWrite,
-  } = useWriteContract();
+  const { data: txHash, writeContractAsync, reset: resetWrite } = useWriteContract();
 
   const {
     isLoading: isWaitingBlockConfirmation,
@@ -192,29 +151,7 @@ export default function CheckInPage() {
     chainId: SEPOLIA_CHAIN_ID,
   });
 
-  // 1. 명소 정보 로드
-  useEffect(() => {
-    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:4000";
-    setLoadingLocation(true);
-
-    fetch(`${backendUrl}/locations`)
-      .then((res) => {
-        if (!res.ok) throw new Error("Failed");
-        return res.json();
-      })
-      .then((data: LocationItem[]) => {
-        const found = data.find((item) => item.id === locationId);
-        setLocation(found || DEFAULT_LOCATIONS.find((item) => item.id === locationId) || null);
-      })
-      .catch(() => {
-        setLocation(DEFAULT_LOCATIONS.find((item) => item.id === locationId) || null);
-      })
-      .finally(() => {
-        setLoadingLocation(false);
-      });
-  }, [locationId]);
-
-  // 2. 초기 GPS 좌표 로드
+  // 초기 GPS 좌표 로드 (명소 정보는 useLocations에서 가져옴)
   useEffect(() => {
     if (typeof window === "undefined") return;
 
@@ -284,37 +221,29 @@ export default function CheckInPage() {
     setUserCoords(mockCoords);
     setIsMockMode(true);
     setGpsError(null);
-    setVerifyError(null);
     localStorage.setItem(
       "logtrip_mock_coords",
       JSON.stringify({ ...mockCoords, locationId: location.id })
     );
   };
 
+  // 미리보기 URL 생성/해제
   useEffect(() => {
-    if (!verifyResult) {
-      setRemainingSeconds(0);
+    if (!photoFile) {
+      setPhotoPreviewUrl(null);
       return;
     }
-
-    const updateTimer = () => {
-      const now = Math.floor(Date.now() / 1000);
-      const diff = verifyResult.deadline - now;
-      setRemainingSeconds(diff > 0 ? diff : 0);
-    };
-
-    updateTimer();
-    const interval = setInterval(updateTimer, 1000);
-    return () => clearInterval(interval);
-  }, [verifyResult]);
+    const url = URL.createObjectURL(photoFile);
+    setPhotoPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photoFile]);
 
   useEffect(() => {
     if (isTxConfirmed) {
       setStampedTimestamp(Math.floor(Date.now() / 1000));
       refetchVisited();
-      refetchNonceUsed();
     }
-  }, [isTxConfirmed, refetchVisited, refetchNonceUsed]);
+  }, [isTxConfirmed, refetchVisited]);
 
   const distanceMeters =
     userCoords && location
@@ -324,132 +253,197 @@ export default function CheckInPage() {
   const isWithinRadius =
     distanceMeters !== null && location ? distanceMeters <= location.radiusMeter : false;
 
-  // 백엔드 위치 확인 요청
-  const handleVerifyGps = async () => {
-    if (!address) {
-      setVerifyError("먼저 지갑을 연결하세요.");
-      return;
-    }
-    if (isWrongNetwork) {
-      setVerifyError("연결된 네트워크가 Sepolia가 아닙니다. Sepolia로 전환하세요.");
-      return;
-    }
-    if (!userCoords || !location) {
-      setVerifyError("아직 현재 위치 좌표를 확인하지 못했어요.");
+  const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:4000";
+
+  const isBusy = step !== "idle" || isWaitingBlockConfirmation;
+  const currentProgressKey = step !== "idle" ? step : isWaitingBlockConfirmation ? "confirming" : null;
+
+  // 사진 선택: 형식만 먼저 확인하고, 크기는 축소 후 확인
+  const handlePhotoChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    if (!isAcceptedPhotoType(file.type)) {
+      setFlowError({ kind: "photo-format", message: PHOTO_FORMAT_ERROR });
       return;
     }
 
-    setVerifyingGps(true);
-    setVerifyError(null);
-    setTxValidationError(null);
-    resetWrite();
+    setFlowError(null);
+    setPhotoFile(file);
+  };
 
+  const openPhotoPicker = () => photoInputRef.current?.click();
+
+  // 1단계: 브라우저에서 줄인 사진을 백엔드 /upload로 올리고 CID를 받음
+  const uploadPhoto = async (file: File): Promise<string> => {
+    if (uploadedPhoto?.file === file) return uploadedPhoto.cid;
+
+    let resized: Blob;
     try {
-      const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:4000";
-      const response = await fetch(`${backendUrl}/verify-visit`, {
+      resized = await resizePhotoToJpeg(file);
+    } catch {
+      throw new FlowFailure("photo-format", "사진을 읽지 못했어요. JPG, PNG, WEBP 사진을 고르세요.");
+    }
+    if (resized.size > MAX_PHOTO_BYTES) {
+      throw new FlowFailure("photo-size", PHOTO_SIZE_ERROR);
+    }
+
+    const formData = new FormData();
+    formData.append("photo", resized, "photo.jpg");
+
+    let response: Response;
+    try {
+      response = await fetch(`${backendUrl}/upload`, { method: "POST", body: formData });
+    } catch {
+      throw new FlowFailure("photo-upload", PHOTO_UPLOAD_ERROR);
+    }
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 400) throw new FlowFailure("photo-format", PHOTO_FORMAT_ERROR);
+      if (response.status === 413) throw new FlowFailure("photo-size", PHOTO_SIZE_ERROR);
+      if (response.status === 429) {
+        throw new FlowFailure(
+          "photo-upload",
+          data.error || "사진 업로드 횟수 제한을 넘었어요. 10분 뒤 다시 시도하세요."
+        );
+      }
+      // 서버 설정 문제(500), Pinata 실패(502) 등은 서버가 알려준 원인을 그대로 보여줌
+      throw new FlowFailure("photo-upload", data.error || PHOTO_UPLOAD_ERROR);
+    }
+    if (typeof data.cid !== "string" || !data.cid) {
+      throw new FlowFailure("photo-upload", PHOTO_UPLOAD_ERROR);
+    }
+
+    setUploadedPhoto({ file, cid: data.cid });
+    return data.cid;
+  };
+
+  // 2단계: 백엔드 위치 확인 + 서명 발급 (요청 형식은 기존과 동일)
+  const requestVisitSignature = async (
+    userAddress: `0x${string}`,
+    target: LocationItem,
+    coords: { lat: number; lng: number }
+  ): Promise<VerifyVisitResponse> => {
+    let response: Response;
+    try {
+      response = await fetch(`${backendUrl}/verify-visit`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          userAddress: address,
-          locationId: location.id,
-          lat: userCoords.lat,
-          lng: userCoords.lng,
+          userAddress,
+          locationId: target.id,
+          lat: coords.lat,
+          lng: coords.lng,
         }),
       });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        if (response.status === 403) {
-          const allowedRadius = data.allowedRadiusMeter ?? location.radiusMeter;
-          throw new Error(
-            `명소에서 ${allowedRadius}m 넘게 떨어져 있어요. 더 가까이 가서 다시 시도하세요.`
-          );
-        }
-        throw new Error(data.error || "위치 확인에 실패했어요. 다시 시도하세요.");
-      }
-
-      setVerifyResult({
-        nonce: data.nonce,
-        deadline: data.deadline,
-        signature: data.signature,
-      });
-    } catch (err: any) {
-      setVerifyResult(null);
-      setVerifyError(
-        err.message || "위치 확인 서버에 연결하지 못했어요. 백엔드 서버 실행 상태를 확인하세요."
+    } catch {
+      throw new FlowFailure(
+        "general",
+        "위치 확인 서버에 연결하지 못했어요. 백엔드 서버 실행 상태를 확인하세요."
       );
-    } finally {
-      setVerifyingGps(false);
     }
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      if (response.status === 403) {
+        const allowedRadius = data.allowedRadiusMeter ?? target.radiusMeter;
+        throw new FlowFailure(
+          "general",
+          `명소에서 ${allowedRadius}m 넘게 떨어져 있어요. 더 가까이 가서 다시 시도하세요.`
+        );
+      }
+      throw new FlowFailure("general", data.error || "위치 확인에 실패했어요. 다시 시도하세요.");
+    }
+
+    return {
+      nonce: data.nonce,
+      deadline: data.deadline,
+      signature: data.signature,
+    };
   };
 
-  // recordVisit 트랜잭션 실행
-  const handleRecordVisit = () => {
-    setTxValidationError(null);
+  // 도장 찍기: 사진 업로드 -> 서명 받기 -> recordVisit (서명 유효시간 5분이라 업로드를 먼저 끝냄)
+  const handleStamp = async () => {
+    if (isBusy) return;
     resetWrite();
 
     if (!isConnected || !address) {
-      setTxValidationError("지갑이 연결되어 있지 않아요. 먼저 지갑을 연결하세요.");
+      setFlowError({ kind: "general", message: "지갑이 연결되어 있지 않아요. 먼저 지갑을 연결하세요." });
       return;
     }
     if (chainId !== SEPOLIA_CHAIN_ID) {
-      setTxValidationError("연결된 네트워크가 Sepolia가 아닙니다. Sepolia로 전환하세요.");
+      setFlowError({ kind: "general", message: "연결된 네트워크가 Sepolia가 아닙니다. Sepolia로 전환하세요." });
       return;
     }
-    if (!verifyResult || !location) {
-      setTxValidationError("먼저 위치 확인을 마쳐야 도장을 찍을 수 있어요.");
+    if (!userCoords || !location) {
+      setFlowError({ kind: "general", message: "아직 현재 위치 좌표를 확인하지 못했어요. 내 위치를 새로고침하세요." });
       return;
     }
-
-    const nowSeconds = Math.floor(Date.now() / 1000);
-    if (nowSeconds > verifyResult.deadline || remainingSeconds <= 0) {
-      setTxValidationError(
-        "위치 확인 서명의 유효시간 5분이 지났어요. 위치 확인을 다시 진행하세요."
-      );
+    if (!photoFile) {
+      setFlowError({ kind: "general", message: "도장 옆에 붙일 사진을 먼저 고르세요." });
       return;
     }
-
-    if (Boolean(isCurrentNonceUsed)) {
-      setTxValidationError(
-        "이미 사용한 위치 확인 서명이에요. 위치 확인을 다시 눌러 새 서명을 받으세요."
-      );
-      return;
-    }
-
     if (!memo.trim()) {
-      setTxValidationError("여권에 남길 짧은 기록을 적어주세요.");
+      setFlowError({ kind: "general", message: "여권에 남길 짧은 기록을 적어주세요." });
       return;
     }
 
-    writeContract({
-      chainId: SEPOLIA_CHAIN_ID,
-      address: TRAVEL_LOG_ADDRESS,
-      abi: TRAVEL_LOG_ABI,
-      functionName: "recordVisit",
-      args: [
-        BigInt(location.id),
-        PLACEHOLDER_PHOTO_IPFS,
-        memo.trim(),
-        BigInt(verifyResult.nonce),
-        BigInt(verifyResult.deadline),
-        verifyResult.signature,
-      ],
-    });
+    setFlowError(null);
+
+    try {
+      setStep("uploading");
+      const cid = await uploadPhoto(photoFile);
+
+      setStep("signing");
+      const signed = await requestVisitSignature(address, location, userCoords);
+
+      setStep("wallet");
+      try {
+        await writeContractAsync({
+          chainId: SEPOLIA_CHAIN_ID,
+          address: TRAVEL_LOG_ADDRESS,
+          abi: TRAVEL_LOG_ABI,
+          functionName: "recordVisit",
+          args: [
+            BigInt(location.id),
+            cid,
+            memo.trim(),
+            BigInt(signed.nonce),
+            BigInt(signed.deadline),
+            signed.signature,
+          ],
+        });
+      } catch (err) {
+        throw new FlowFailure("general", parseTransactionError(err, chainId));
+      }
+    } catch (err) {
+      setFlowError(
+        err instanceof FlowFailure
+          ? { kind: err.kind, message: err.message }
+          : { kind: "general", message: "도장을 찍지 못했어요. 다시 시도하세요." }
+      );
+    } finally {
+      setStep("idle");
+    }
   };
 
-  const displayedTxError =
-    txValidationError ||
-    (writeError ? parseTransactionError(writeError, chainId) : null) ||
-    (receiptError ? parseTransactionError(receiptError, chainId) : null);
+  const displayedError: FlowError | null =
+    flowError ||
+    (receiptError ? { kind: "general", message: parseTransactionError(receiptError, chainId) } : null);
 
-  if (loadingLocation) {
+  if (loadingLocations || locationsError) {
     return (
-      <div className="flex-1 flex items-center justify-center p-8">
-        <p className="font-mono text-xs text-ink-black">명소 정보를 불러오는 중입니다...</p>
-      </div>
+      <LocationsStatus
+        isError={locationsError}
+        isRetrying={retryingLocations}
+        onRetry={retryLocations}
+        className="flex-1 p-8"
+      />
     );
   }
 
@@ -631,51 +625,67 @@ export default function CheckInPage() {
             <p className="text-xs text-ink-red max-w-[40ch]">{gpsError}</p>
           )}
 
-          {verifyError && (
-            <p className="text-xs text-ink-red max-w-[40ch] border border-ink-red p-2.5 bg-paper">
-              {verifyError}
-            </p>
-          )}
-
-          {verifyResult && (
-            <div className="border border-ink-teal bg-paper p-3 space-y-1 font-mono text-xs">
-              <div className="flex justify-between font-sans">
-                <span className="font-semibold text-ink-teal">
-                  {isCurrentNonceUsed
-                    ? "사용 완료된 서명"
-                    : remainingSeconds > 0
-                    ? "위치 확인 완료"
-                    : "유효시간 만료"}
-                </span>
-                <span className="font-mono text-ink-black">
-                  {remainingSeconds > 0
-                    ? `${Math.floor(remainingSeconds / 60)}분 ${remainingSeconds % 60}초 남음`
-                    : "다시 확인하세요"}
-                </span>
-              </div>
-              <div className="text-[11px] text-ink-black/70 truncate">
-                번호 {verifyResult.nonce}
-              </div>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={handleVerifyGps}
-            disabled={!isConnected || isWrongNetwork || !userCoords || verifyingGps}
-            className="w-full py-2.5 bg-cover-navy text-paper text-xs font-bold rounded-[2px] disabled:opacity-40"
-          >
-            {verifyingGps
-              ? "위치 확인 중..."
-              : verifyResult
-              ? "위치 다시 확인하기"
-              : "현재 위치 확인하기"}
-          </button>
+          <p className="text-[11px] text-ink-black/70 max-w-[40ch]">
+            도장 찍기를 누르면 이 위치로 서버 확인을 받아요.
+          </p>
         </section>
 
-        {/* 2단계: 메모 작성 및 도장 찍기 (recordVisit) */}
+        {/* 2단계: 사진 + 메모 작성 후 도장 찍기 (업로드 -> 서명 -> recordVisit) */}
         <section className="p-5 space-y-4">
-          <h2 className="font-display text-lg text-ink-black">2. 도장 찍기</h2>
+          <h2 className="font-display text-lg text-ink-black">2. 사진과 기록 남기기</h2>
+
+          {/* 사진 선택(필수) 및 미리보기 */}
+          <div className="space-y-2">
+            <span className="block text-xs text-ink-black/80">
+              도장 옆에 붙일 사진 <span className="text-ink-red">(필수)</span>
+            </span>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handlePhotoChange}
+              disabled={isBusy}
+              className="sr-only"
+              aria-label="도장 옆에 붙일 사진 고르기"
+            />
+
+            {photoPreviewUrl ? (
+              <div className="flex items-end gap-5 pt-3 pl-2">
+                <PastedPhoto
+                  src={photoPreviewUrl}
+                  alt={`${location.name} 사진 미리보기`}
+                  locationId={location.id}
+                  timestamp={stampedTimestamp}
+                  className="w-32 h-40"
+                />
+                <div className="space-y-1.5">
+                  {uploadedPhoto?.file === photoFile && (
+                    <p className="font-mono text-[11px] text-ink-teal">업로드 완료</p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={openPhotoPicker}
+                    disabled={isBusy}
+                    className="px-3 py-2 border border-guilloche bg-paper text-xs text-ink-black rounded-[2px] disabled:opacity-40"
+                  >
+                    다른 사진 고르기
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={openPhotoPicker}
+                disabled={isBusy}
+                className="w-full max-w-[40ch] py-6 border border-dashed border-cover-navy/60 bg-paper text-xs text-ink-black rounded-[2px] disabled:opacity-40"
+              >
+                사진 고르기
+                <span className="block mt-1 font-mono text-[11px] text-ink-black/60">
+                  JPG · PNG · WEBP
+                </span>
+              </button>
+            )}
+          </div>
 
           <div>
             <label className="block text-xs text-ink-black/80 mb-1.5">
@@ -686,40 +696,80 @@ export default function CheckInPage() {
               value={memo}
               onChange={(e) => setMemo(e.target.value)}
               placeholder={`${location.name}에서 남길 짧은 기록을 적어주세요.`}
-              disabled={isWaitingWalletApproval || isWaitingBlockConfirmation}
+              disabled={isBusy}
               className="w-full p-3 text-sm bg-paper border border-guilloche rounded-[2px] focus:outline-none focus:border-cover-navy text-ink-black max-w-[40ch]"
             />
           </div>
 
-          {/* 진행 상태 표시: 지갑 승인 대기 -> 블록 확정 대기 -> 완료 */}
-          {(isWaitingWalletApproval || isWaitingBlockConfirmation) && (
-            <div className="border border-guilloche bg-paper p-3 font-mono text-xs text-ink-black">
-              {isWaitingWalletApproval
-                ? "지갑 승인 대기 중입니다. MetaMask에서 서명을 승인하세요."
-                : "블록 확정 대기 중입니다. 잠시만 기다리세요."}
-            </div>
+          {/* 진행 단계: 사진 업로드 중 -> 서명 받는 중 -> 지갑 승인 대기 -> 블록 확정 대기 */}
+          {currentProgressKey && (
+            <ol className="border border-guilloche bg-paper p-3 space-y-1.5 font-mono text-xs" aria-live="polite">
+              {PROGRESS_STEPS.map((item, index) => {
+                const currentIndex = PROGRESS_STEPS.findIndex((s) => s.key === currentProgressKey);
+                const state =
+                  index < currentIndex ? "done" : index === currentIndex ? "current" : "pending";
+                return (
+                  <li
+                    key={item.key}
+                    aria-current={state === "current" ? "step" : undefined}
+                    className={`flex items-center gap-2 ${
+                      state === "done"
+                        ? "text-ink-teal"
+                        : state === "current"
+                        ? "text-ink-black font-semibold"
+                        : "text-ink-black/40"
+                    }`}
+                  >
+                    <span className="w-4 text-center">
+                      {state === "done" ? "✓" : state === "current" ? "▶" : "·"}
+                    </span>
+                    <span>
+                      {index + 1}. {item.label}
+                    </span>
+                  </li>
+                );
+              })}
+              {currentProgressKey === "wallet" && (
+                <li className="pt-1 font-sans text-[11px] text-ink-black/70">
+                  MetaMask에서 트랜잭션을 승인하세요.
+                </li>
+              )}
+            </ol>
           )}
 
-          {displayedTxError && (
-            <p className="text-xs text-ink-red border border-ink-red p-3 bg-paper max-w-[40ch]">
-              {displayedTxError}
-            </p>
+          {displayedError && !isBusy && (
+            <div className="border border-ink-red bg-paper p-3 space-y-2.5 max-w-[40ch]">
+              <p className="text-xs text-ink-red">{displayedError.message}</p>
+              {displayedError.kind === "photo-format" || displayedError.kind === "photo-size" ? (
+                <button
+                  type="button"
+                  onClick={openPhotoPicker}
+                  className="px-3 py-1.5 bg-cover-navy text-paper text-xs font-semibold rounded-[2px]"
+                >
+                  다른 사진 고르기
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleStamp}
+                  className="px-3 py-1.5 bg-cover-navy text-paper text-xs font-semibold rounded-[2px]"
+                >
+                  다시 시도하기
+                </button>
+              )}
+            </div>
           )}
 
           <button
             type="button"
-            onClick={handleRecordVisit}
-            disabled={
-              !verifyResult ||
-              isWaitingWalletApproval ||
-              isWaitingBlockConfirmation
-            }
+            onClick={handleStamp}
+            disabled={!isConnected || isWrongNetwork || !userCoords || !photoFile || isBusy}
             className="w-full py-3 bg-cover-navy text-foil-gold text-sm font-bold rounded-[2px] disabled:opacity-40"
           >
-            {isWaitingWalletApproval
-              ? "지갑 승인 대기 중..."
-              : isWaitingBlockConfirmation
-              ? "블록 확정 대기 중..."
+            {currentProgressKey
+              ? `${PROGRESS_STEPS.find((s) => s.key === currentProgressKey)?.label}...`
+              : !photoFile
+              ? "사진을 고르면 도장을 찍을 수 있어요"
               : "도장 찍기"}
           </button>
         </section>

@@ -5,65 +5,8 @@ import Link from "next/link";
 import { useAccount, useReadContracts } from "wagmi";
 import { type LocationItem } from "@/types";
 import { TRAVEL_LOG_ADDRESS, TRAVEL_LOG_ABI } from "@/config/contract";
-
-const DEFAULT_LOCATIONS: LocationItem[] = [
-  {
-    id: 1,
-    name: "경포해변",
-    description: "동해안 최대의 해변이자 소나무 숲이 아름다운 강릉의 대표 명소",
-    lat: 37.8055,
-    lng: 128.9078,
-    radiusMeter: 100,
-  },
-  {
-    id: 2,
-    name: "안목해변 커피거리",
-    description: "바다를 바라보며 커피를 즐길 수 있는 대한민국 대표 커피거리",
-    lat: 37.7718,
-    lng: 128.9482,
-    radiusMeter: 100,
-  },
-  {
-    id: 3,
-    name: "정동진역",
-    description: "세계에서 바다와 가장 가까운 간이역이자 일출 명소",
-    lat: 37.6918,
-    lng: 129.0325,
-    radiusMeter: 100,
-  },
-  {
-    id: 4,
-    name: "오죽헌",
-    description: "신사임당과 율곡 이이가 태어난 유서 깊은 조선시대 고택",
-    lat: 37.7792,
-    lng: 128.8797,
-    radiusMeter: 100,
-  },
-  {
-    id: 5,
-    name: "강릉 선교장",
-    description: "조선 후기의 전형적인 사대부 저택으로 한국 전통 가옥의 미를 간직한 곳",
-    lat: 37.7865,
-    lng: 128.8872,
-    radiusMeter: 100,
-  },
-  {
-    id: 6,
-    name: "하슬라아트월드",
-    description: "동해바다를 배경으로 다양한 현대미술품과 조각공원이 어우러진 복합예술공간",
-    lat: 37.7081,
-    lng: 129.0116,
-    radiusMeter: 100,
-  },
-  {
-    id: 7,
-    name: "강릉 중앙시장",
-    description: "강릉의 전통과 다양한 먹거리가 가득한 대표 전통시장",
-    lat: 37.754,
-    lng: 128.8988,
-    radiusMeter: 100,
-  },
-];
+import { LocationsStatus } from "@/components/LocationsStatus";
+import { useLocations } from "@/hooks/useLocations";
 
 // 도장 잉크 4색 (locationId를 시드로 결정론적 배정)
 const STAMP_INK_COLORS = ["#5B3FA8", "#C23A2B", "#1F7A7A", "#1B1B1F"] as const;
@@ -123,10 +66,22 @@ const MY_LOCATION_DOT_STYLE = {
 export default function HomePage() {
   const { address, isConnected } = useAccount();
 
-  const [locations, setLocations] = useState<LocationItem[]>(DEFAULT_LOCATIONS);
-  const [selectedLocation, setSelectedLocation] = useState<LocationItem | null>(
-    DEFAULT_LOCATIONS[0]
-  );
+  const {
+    locations,
+    isLoading: loadingLocations,
+    isError: locationsError,
+    isRetrying: retryingLocations,
+    retry: retryLocations,
+    getLocation,
+  } = useLocations();
+
+  // undefined: 아직 고르지 않음(첫 명소 표시) / null: 사용자가 닫음
+  const [selectedId, setSelectedId] = useState<number | null | undefined>(undefined);
+  const selectedLocation: LocationItem | null =
+    selectedId === null
+      ? null
+      : (selectedId !== undefined ? getLocation(selectedId) : undefined) ?? locations[0] ?? null;
+  const setSelectedLocation = (loc: LocationItem | null) => setSelectedId(loc ? loc.id : null);
   const [kakaoReady, setKakaoReady] = useState(false);
 
   // 시연/개발용 모의 위치 상태
@@ -143,25 +98,7 @@ export default function HomePage() {
 
   const myCoords = isMockEnabled ? mockCoords : gpsCoords;
 
-  // 1. 백엔드 명소 목록 조회
-  useEffect(() => {
-    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:4000";
-    fetch(`${backendUrl}/locations`)
-      .then((res) => {
-        if (!res.ok) throw new Error("Failed");
-        return res.json();
-      })
-      .then((data: LocationItem[]) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setLocations(data);
-          setSelectedLocation((prev) => prev || data[0]);
-        }
-      })
-      .catch(() => {
-        setLocations(DEFAULT_LOCATIONS);
-      });
-  }, []);
-
+  // 1. 명소 목록은 useLocations(GET /locations 단일 출처)에서 가져옴
   // 2. 각 명소별 hasVisited(user, locationId) 온체인 일괄 조회
   const visitedContracts = useMemo(() => {
     if (!address) return [];
@@ -195,8 +132,8 @@ export default function HomePage() {
   useEffect(() => {
     const saved = readSavedMockCoords();
     if (saved) {
-      const savedLocation = DEFAULT_LOCATIONS.find((loc) => loc.id === saved.locationId);
-      if (savedLocation) setSelectedLocation(savedLocation);
+      // 목록에 없는 id면 selectedLocation이 첫 명소로 대체됨
+      if (saved.locationId !== undefined) setSelectedId(saved.locationId);
       setMockCoords({ lat: saved.lat, lng: saved.lng });
       setIsMockEnabled(true);
     }
@@ -535,6 +472,16 @@ export default function HomePage() {
                 />
               )}
             </div>
+          )}
+
+          {/* 명소 목록 로딩 / 에러: 지도 위를 덮는 안내 (지도 컨테이너는 유지) */}
+          {(loadingLocations || locationsError) && (
+            <LocationsStatus
+              isError={locationsError}
+              isRetrying={retryingLocations}
+              onRetry={retryLocations}
+              className="absolute inset-0 z-30 bg-paper/95 p-6"
+            />
           )}
 
           {/* 기존 상단 빠른 명소 선택 줄 유지 */}

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import express, { type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
+import multer from "multer";
 import { isAddress, isHex, verifyMessage, type Hex } from "viem";
 
 import { config } from "./config.js";
@@ -18,6 +19,14 @@ import { calculateDistanceMeters } from "./utils/haversine.js";
 import { createVisitSignature, generateNonce } from "./services/signer.js";
 import { createHasVisitedReader, type HasVisitedFn } from "./services/chain.js";
 import { CODE_TTL_MS, createBenefitStore, generateBenefitCode } from "./services/benefits.js";
+import {
+  ALLOWED_PHOTO_MIMES,
+  MAX_PHOTO_BYTES,
+  createPinataUploader,
+  detectPhotoMime,
+  type PhotoMime,
+  type UploadToIpfsFn,
+} from "./services/ipfs.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -27,6 +36,8 @@ export interface AppDeps {
   hasVisited?: HasVisitedFn;
   // 테스트에서 만료/날짜 변경을 재현하기 위한 시계 (ms)
   now?: () => number;
+  // 테스트에서 실제 Pinata 업로드 대신 주입하는 함수
+  uploadToIpfs?: UploadToIpfsFn;
 }
 
 export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps = {}) {
@@ -38,6 +49,14 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
       rpcUrl: activeConfig.rpcUrl,
       contractAddress: activeConfig.contractAddress,
     });
+  const uploadToIpfs =
+    deps.uploadToIpfs ??
+    (activeConfig.pinataJwt
+      ? createPinataUploader({
+          pinataJwt: activeConfig.pinataJwt,
+          pinataGateway: activeConfig.pinataGateway,
+        })
+      : null);
   const benefitStore = createBenefitStore();
   const app = express();
 
@@ -278,6 +297,73 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
       });
     }
   );
+
+  // 6. POST /upload - 체크인 사진을 public IPFS에 올리고 CID만 응답
+  const uploadLimiter = rateLimit({
+    windowMs: activeConfig.uploadRateLimit.windowMs,
+    limit: activeConfig.uploadRateLimit.limit,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "사진 업로드 횟수 제한을 넘었어요. 10분 뒤 다시 시도하세요." },
+  });
+
+  const photoUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: MAX_PHOTO_BYTES, files: 1 },
+  }).single("photo");
+
+  const INVALID_FORMAT_ERROR = "JPG, PNG, WEBP 사진만 올릴 수 있어요. 다른 사진을 고르세요.";
+
+  app.post("/upload", uploadLimiter, (req: Request, res: Response) => {
+    photoUpload(req, res, async (multerErr: unknown) => {
+      if (multerErr instanceof multer.MulterError) {
+        if (multerErr.code === "LIMIT_FILE_SIZE") {
+          return res.status(413).json({ error: "사진이 5MB를 넘어요. 더 작은 사진을 고르세요." });
+        }
+        return res.status(400).json({ error: "사진은 photo 필드에 한 장만 올리세요." });
+      }
+      if (multerErr) {
+        return res.status(400).json({ error: "multipart/form-data 형식으로 사진을 보내세요." });
+      }
+
+      const file = req.file;
+      if (!file) {
+        return res.status(400).json({ error: "사진(photo) 파일이 필요해요." });
+      }
+
+      // 선언된 MIME과 실제 파일 내용이 모두 허용 형식이고 서로 일치해야 함
+      const detectedMime = detectPhotoMime(file.buffer);
+      if (
+        !ALLOWED_PHOTO_MIMES.includes(file.mimetype as PhotoMime) ||
+        !detectedMime ||
+        detectedMime !== file.mimetype
+      ) {
+        return res.status(400).json({ error: INVALID_FORMAT_ERROR });
+      }
+
+      if (!uploadToIpfs) {
+        return res.status(500).json({ error: "서버에 PINATA_JWT가 설정되지 않았어요. 백엔드 환경변수를 확인하세요." });
+      }
+
+      try {
+        const extension = detectedMime.split("/")[1];
+        const { cid } = await uploadToIpfs({
+          buffer: file.buffer,
+          mimeType: detectedMime,
+          fileName: `logtrip-${Date.now()}.${extension}`,
+        });
+        return res.json({ cid });
+      } catch (err: any) {
+        // 요청 헤더(JWT)가 담길 수 있는 에러 객체 전체는 남기지 않고, 메시지 속 JWT도 가림
+        let message = String(err?.message ?? "");
+        if (activeConfig.pinataJwt) {
+          message = message.split(activeConfig.pinataJwt).join("[REDACTED]");
+        }
+        console.error("[upload error]:", err?.name ?? "Error", err?.statusCode ?? "", message);
+        return res.status(502).json({ error: "사진을 IPFS에 올리지 못했어요. 잠시 후 다시 시도하세요." });
+      }
+    });
+  });
 
   // 에러 핸들러
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

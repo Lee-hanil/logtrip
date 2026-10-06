@@ -5,6 +5,8 @@ export interface LocationItem {
   lat: number;
   lng: number;
   radiusMeter: number;
+  // 전국 확장 시 백엔드가 내려줄 지역 (응답 그대로 전달)
+  region?: string;
 }
 
 export interface Visit {

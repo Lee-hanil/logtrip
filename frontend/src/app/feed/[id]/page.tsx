@@ -6,13 +6,16 @@ import Link from "next/link";
 import { useAccount, useReadContract } from "wagmi";
 import { createPublicClient, http, parseAbiItem } from "viem";
 import { sepolia } from "viem/chains";
-import { type LocationItem } from "@/types";
 import {
   TRAVEL_LOG_ADDRESS,
   TRAVEL_LOG_ABI,
   DEPLOYMENT_BLOCK,
 } from "@/config/contract";
 import { PassportStamp } from "@/components/PassportStamp";
+import { PastedPhoto } from "@/components/PastedPhoto";
+import { LocationsStatus } from "@/components/LocationsStatus";
+import { useLocations } from "@/hooks/useLocations";
+import { getPhotoUrl } from "@/utils/ipfs";
 
 export interface FeedVisitItem {
   id: string;
@@ -213,65 +216,6 @@ function useLocationFeedLogs(locationId: number) {
   };
 }
 
-const DEFAULT_LOCATIONS: LocationItem[] = [
-  {
-    id: 1,
-    name: "경포해변",
-    description: "동해안 최대의 해변이자 소나무 숲이 아름다운 강릉의 대표 명소",
-    lat: 37.8055,
-    lng: 128.9078,
-    radiusMeter: 100,
-  },
-  {
-    id: 2,
-    name: "안목해변 커피거리",
-    description: "바다를 바라보며 커피를 즐길 수 있는 대한민국 대표 커피거리",
-    lat: 37.7718,
-    lng: 128.9482,
-    radiusMeter: 100,
-  },
-  {
-    id: 3,
-    name: "정동진역",
-    description: "세계에서 바다와 가장 가까운 간이역이자 일출 명소",
-    lat: 37.6918,
-    lng: 129.0325,
-    radiusMeter: 100,
-  },
-  {
-    id: 4,
-    name: "오죽헌",
-    description: "신사임당과 율곡 이이가 태어난 유서 깊은 조선시대 고택",
-    lat: 37.7792,
-    lng: 128.8797,
-    radiusMeter: 100,
-  },
-  {
-    id: 5,
-    name: "강릉 선교장",
-    description: "조선 후기의 전형적인 사대부 저택으로 한국 전통 가옥의 미를 간직한 곳",
-    lat: 37.7865,
-    lng: 128.8872,
-    radiusMeter: 100,
-  },
-  {
-    id: 6,
-    name: "하슬라아트월드",
-    description: "동해바다를 배경으로 다양한 현대미술품과 조각공원이 어우러진 복합예술공간",
-    lat: 37.7081,
-    lng: 129.0116,
-    radiusMeter: 100,
-  },
-  {
-    id: 7,
-    name: "강릉 중앙시장",
-    description: "강릉의 전통과 다양한 먹거리가 가득한 대표 전통시장",
-    lat: 37.754,
-    lng: 128.8988,
-    radiusMeter: 100,
-  },
-];
-
 function formatShortAddress(addr: string): string {
   return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
 }
@@ -290,26 +234,15 @@ export default function LocationFeedPage() {
   const locationId = Number(params?.id || 1);
 
   const { address, isConnected } = useAccount();
-  const [location, setLocation] = useState<LocationItem | null>(null);
-
-  // 1. 백엔드 GET /locations에서 명소 정보 매칭
-  useEffect(() => {
-    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:4000";
-    fetch(`${backendUrl}/locations`)
-      .then((res) => {
-        if (!res.ok) throw new Error("Failed");
-        return res.json();
-      })
-      .then((data: LocationItem[]) => {
-        const matched = data.find((loc) => loc.id === locationId);
-        setLocation(
-          matched || DEFAULT_LOCATIONS.find((loc) => loc.id === locationId) || null
-        );
-      })
-      .catch(() => {
-        setLocation(DEFAULT_LOCATIONS.find((loc) => loc.id === locationId) || null);
-      });
-  }, [locationId]);
+  // 1. 명소 정보는 useLocations(GET /locations 단일 출처)에서 매칭
+  const {
+    isLoading: loadingLocations,
+    isError: locationsError,
+    isRetrying: retryingLocations,
+    retry: retryLocations,
+    getLocation,
+  } = useLocations();
+  const location = getLocation(locationId);
 
   // 2. 현재 연결된 지갑이 이 명소에 방문한 적 있는지(hasVisited) 조회
   const { data: hasVisited } = useReadContract({
@@ -350,16 +283,25 @@ export default function LocationFeedPage() {
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div className="space-y-1.5">
-              <h1 className="font-display text-3xl sm:text-4xl tracking-tight text-ink-black">
-                {locationName}
-              </h1>
-              {location?.description && (
-                <p className="text-xs text-ink-black/80 max-w-[40ch] leading-relaxed">
-                  {location.description}
-                </p>
-              )}
-            </div>
+            {loadingLocations || locationsError ? (
+              <LocationsStatus
+                isError={locationsError}
+                isRetrying={retryingLocations}
+                onRetry={retryLocations}
+                className="flex-1 py-4 sm:items-start sm:text-left"
+              />
+            ) : (
+              <div className="space-y-1.5">
+                <h1 className="font-display text-3xl sm:text-4xl tracking-tight text-ink-black">
+                  {locationName}
+                </h1>
+                {location?.description && (
+                  <p className="text-xs text-ink-black/80 max-w-[40ch] leading-relaxed">
+                    {location.description}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="border border-guilloche bg-paper px-4 py-2.5 shrink-0">
               <span className="block text-[11px] text-ink-black/65">
@@ -407,8 +349,7 @@ export default function LocationFeedPage() {
           <div className="divide-y divide-guilloche">
             {items.map((item, idx) => {
               const koreanDate = formatKoreanDate(item.timestamp);
-              const isPlaceholderPhoto =
-                !item.photoIPFS || item.photoIPFS === "ipfs://placeholder";
+              const photoUrl = getPhotoUrl(item.photoIPFS);
               const isOdd = idx % 2 === 1;
 
               return (
@@ -438,30 +379,37 @@ export default function LocationFeedPage() {
                     }`}
                   >
                     <div className="flex-1 min-w-0 space-y-2">
-                      {/*
-                        [추후 Pinata IPFS 사진 표시 위치]
-                        item.photoIPFS가 임시 값("ipfs://placeholder")이 아닌 실제 CID일 때
-                        이 자리에 사증 첨부 사진을 렌더링합니다.
-                        현재(isPlaceholderPhoto === true)는 이미지 대신 우측 도장만 표시합니다.
-                      */}
-                      {!isPlaceholderPhoto && (
-                        <div className="font-mono text-[11px] text-ink-black/60">
-                          첨부 기록: {item.photoIPFS}
-                        </div>
-                      )}
-
                       <p className="text-sm text-ink-black leading-relaxed max-w-[40ch] break-words">
                         {item.memo}
                       </p>
                     </div>
 
-                    {/* /passport와 동일한 결정론적 규칙(locationId + timestamp 시드) 도장 */}
-                    <div className="shrink-0 px-1">
-                      <PassportStamp
-                        locationId={locationId}
-                        locationName={locationName}
-                        timestamp={item.timestamp}
-                      />
+                    {/* 붙여놓은 사진(있을 때만) + /passport와 동일한 결정론적 규칙(locationId + timestamp 시드) 도장 */}
+                    <div
+                      className={`shrink-0 px-1 flex items-center ${
+                        isOdd ? "flex-row" : "flex-row-reverse"
+                      }`}
+                    >
+                      {photoUrl && (
+                        <PastedPhoto
+                          src={photoUrl}
+                          alt={locationName}
+                          locationId={locationId}
+                          timestamp={item.timestamp}
+                          className="w-24 h-28 sm:w-28 sm:h-32"
+                        />
+                      )}
+                      <div
+                        className={`relative z-10 ${
+                          photoUrl ? (isOdd ? "-ml-10" : "-mr-10") : ""
+                        }`}
+                      >
+                        <PassportStamp
+                          locationId={locationId}
+                          locationName={locationName}
+                          timestamp={item.timestamp}
+                        />
+                      </div>
                     </div>
                   </div>
 

@@ -1,70 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useAccount, useConnect, useReadContract } from "wagmi";
 import { type LocationItem, type Visit } from "@/types";
 import { TRAVEL_LOG_ADDRESS, TRAVEL_LOG_ABI } from "@/config/contract";
 import { PassportStamp, computeDeterministicStamp } from "@/components/PassportStamp";
-
-const DEFAULT_LOCATIONS: LocationItem[] = [
-  {
-    id: 1,
-    name: "경포해변",
-    description: "동해안 최대의 해변이자 소나무 숲이 아름다운 강릉의 대표 명소",
-    lat: 37.8055,
-    lng: 128.9078,
-    radiusMeter: 100,
-  },
-  {
-    id: 2,
-    name: "안목해변 커피거리",
-    description: "바다를 바라보며 커피를 즐길 수 있는 대한민국 대표 커피거리",
-    lat: 37.7718,
-    lng: 128.9482,
-    radiusMeter: 100,
-  },
-  {
-    id: 3,
-    name: "정동진역",
-    description: "세계에서 바다와 가장 가까운 간이역이자 일출 명소",
-    lat: 37.6918,
-    lng: 129.0325,
-    radiusMeter: 100,
-  },
-  {
-    id: 4,
-    name: "오죽헌",
-    description: "신사임당과 율곡 이이가 태어난 유서 깊은 조선시대 고택",
-    lat: 37.7792,
-    lng: 128.8797,
-    radiusMeter: 100,
-  },
-  {
-    id: 5,
-    name: "강릉 선교장",
-    description: "조선 후기의 전형적인 사대부 저택으로 한국 전통 가옥의 미를 간직한 곳",
-    lat: 37.7865,
-    lng: 128.8872,
-    radiusMeter: 100,
-  },
-  {
-    id: 6,
-    name: "하슬라아트월드",
-    description: "동해바다를 배경으로 다양한 현대미술품과 조각공원이 어우러진 복합예술공간",
-    lat: 37.7081,
-    lng: 129.0116,
-    radiusMeter: 100,
-  },
-  {
-    id: 7,
-    name: "강릉 중앙시장",
-    description: "강릉의 전통과 다양한 먹거리가 가득한 대표 전통시장",
-    lat: 37.754,
-    lng: 128.8988,
-    radiusMeter: 100,
-  },
-];
+import { PastedPhoto } from "@/components/PastedPhoto";
+import { LocationsStatus } from "@/components/LocationsStatus";
+import { useLocations } from "@/hooks/useLocations";
+import { getPhotoUrl } from "@/utils/ipfs";
 
 const MASTER_TARGET = 3;
 
@@ -202,25 +147,13 @@ export default function PassportPage() {
 
   // 여권 표지 열림 상태: "closed" (초기 표지 표시) -> "opening" (탭 시 1회 열림 모션) -> "opened" (내지 표시)
   const [coverState, setCoverState] = useState<"closed" | "opening" | "opened">("closed");
-  const [locations, setLocations] = useState<LocationItem[]>(DEFAULT_LOCATIONS);
-
-  // 백엔드 명소 목록 조회
-  useEffect(() => {
-    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:4000";
-    fetch(`${backendUrl}/locations`)
-      .then((res) => {
-        if (!res.ok) throw new Error("Failed");
-        return res.json();
-      })
-      .then((data: LocationItem[]) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setLocations(data);
-        }
-      })
-      .catch(() => {
-        setLocations(DEFAULT_LOCATIONS);
-      });
-  }, []);
+  const {
+    locations,
+    isLoading: loadingLocations,
+    isError: locationsError,
+    isRetrying: retryingLocations,
+    retry: retryLocations,
+  } = useLocations();
 
   const locationMap = useMemo(() => {
     const map = new Map<number, LocationItem>();
@@ -440,6 +373,13 @@ export default function PassportPage() {
                     {isConnecting ? "연결 중" : "지갑 연결하기"}
                   </button>
                 </div>
+              ) : loadingLocations || locationsError ? (
+                <LocationsStatus
+                  isError={locationsError}
+                  isRetrying={retryingLocations}
+                  onRetry={retryLocations}
+                  className="p-12 min-h-[280px]"
+                />
               ) : isLoading ? (
                 <div className="p-12 text-center min-h-[280px] flex items-center justify-center">
                   <p className="font-mono text-xs text-ink-black">
@@ -497,6 +437,7 @@ export default function PassportPage() {
                     // 시드 기반으로 비자 페이지 안에서의 도장 배치 위치를 결정론적으로 변화
                     const stampMeta = computeDeterministicStamp(spotId, visit.timestamp);
                     const isRightAlignedStamp = idx % 2 === 0;
+                    const photoUrl = getPhotoUrl(visit.photoIPFS);
 
                     return (
                       <article
@@ -515,7 +456,54 @@ export default function PassportPage() {
                           </span>
                         </div>
 
-                        {/* 본문: 명소 이름 + 메모 + 경계를 살짝 넘거나 겹치는 도장 */}
+                        {/* 본문: 명소 이름 + 메모 + (붙여놓은 사진) + 경계를 살짝 넘거나 겹치는 도장 */}
+                        {photoUrl ? (
+                          <div
+                            className={`relative my-auto py-4 flex items-center justify-between gap-3 ${
+                              isRightAlignedStamp ? "flex-row" : "flex-row-reverse"
+                            }`}
+                          >
+                            <div
+                              className={`flex-1 min-w-0 space-y-2 z-10 ${
+                                isRightAlignedStamp ? "" : "text-right"
+                              }`}
+                            >
+                              <h2 className="font-display text-2xl tracking-tight text-ink-black">
+                                {locationName}
+                              </h2>
+                              <p className="text-sm text-ink-black/90 leading-relaxed max-w-[40ch] break-words">
+                                {visit.memo}
+                              </p>
+                            </div>
+
+                            {/* 사진 옆에 도장이 사진 가장자리를 살짝 덮도록 배치 */}
+                            <div
+                              className={`relative shrink-0 flex items-center ${
+                                isRightAlignedStamp ? "flex-row" : "flex-row-reverse"
+                              }`}
+                            >
+                              <PastedPhoto
+                                src={photoUrl}
+                                alt={locationName}
+                                locationId={spotId}
+                                timestamp={visit.timestamp}
+                                className="w-24 h-28 sm:w-28 sm:h-32"
+                              />
+                              <div
+                                className={`relative z-20 pointer-events-none ${
+                                  isRightAlignedStamp ? "-ml-10" : "-mr-10"
+                                }`}
+                                style={{ marginTop: `${stampMeta.offsetY}px` }}
+                              >
+                                <PassportStamp
+                                  locationId={spotId}
+                                  locationName={locationName}
+                                  timestamp={visit.timestamp}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
                         <div className="relative my-auto py-4 flex items-center justify-between gap-2">
                           <div
                             className={`space-y-2 z-10 ${
@@ -525,11 +513,6 @@ export default function PassportPage() {
                             <h2 className="font-display text-2xl tracking-tight text-ink-black">
                               {locationName}
                             </h2>
-
-                            {/*
-                              [추후 Pinata IPFS 사진 표시 위치]
-                              실제 CID가 저장되면 이 위치에 이미지를 렌더링합니다.
-                            */}
 
                             <p className="text-sm text-ink-black/90 leading-relaxed max-w-[40ch] break-words">
                               {visit.memo}
@@ -552,6 +535,7 @@ export default function PassportPage() {
                             />
                           </div>
                         </div>
+                        )}
 
                         {/* 하단: 해당 명소 방문자 피드 링크 */}
                         <div className="pt-2 border-t border-guilloche/50 flex items-center justify-between text-xs">

@@ -42,4 +42,9 @@ export const config = {
     chainId: Number(process.env.CHAIN_ID) || defaultChainId,
     // 혜택 검증 시 hasVisited 조회용 Sepolia RPC
     rpcUrl: process.env.RPC_URL || "https://ethereum-sepolia-rpc.publicnode.com",
+    // 사진 업로드용 Pinata 설정 (게이트웨이는 https:// 없이 도메인만)
+    pinataJwt: process.env.PINATA_JWT || "",
+    pinataGateway: process.env.PINATA_GATEWAY || "",
+    // POST /upload 전용 rate limit: IP당 10분에 5회
+    uploadRateLimit: { windowMs: 10 * 60 * 1000, limit: 5 },
 };
