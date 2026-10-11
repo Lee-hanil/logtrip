@@ -122,6 +122,61 @@ describe("TravelLog", async function () {
     assert.equal(singleVisit.locationId, locationId);
   });
 
+  it("사진 없는 기록: photoIPFS가 빈 문자열이어도 기록 저장 및 이벤트 발생", async function () {
+    const { travelLog, chainId } = await deployFixture();
+
+    const locationId = 102n;
+    const memo = "사진 없이 남긴 한 줄";
+    const nonce = 1n;
+    const currentBlock = await publicClient.getBlock();
+    const deadline = currentBlock.timestamp + 3600n;
+
+    const signature = await createSignature({
+      signerWallet: backendSigner,
+      userAddress: user1.account.address,
+      locationId,
+      nonce,
+      deadline,
+      chainId,
+      contractAddress: travelLog.address,
+    });
+
+    const user1TravelLog = await viem.getContractAt(
+      "TravelLog",
+      travelLog.address,
+      { client: { wallet: user1 } }
+    );
+
+    const txHash = await user1TravelLog.write.recordVisit([
+      locationId,
+      "",
+      memo,
+      nonce,
+      deadline,
+      signature,
+    ]);
+
+    const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+    assert.equal(receipt.status, "success");
+
+    const events = await publicClient.getContractEvents({
+      address: travelLog.address,
+      abi: travelLog.abi,
+      eventName: "VisitRecorded",
+    });
+    assert.equal(events.length, 1);
+    assert.equal(events[0].args.photoIPFS, "");
+    assert.equal(events[0].args.memo, memo);
+
+    const visits = await travelLog.read.getVisits([user1.account.address]);
+    assert.equal(visits.length, 1);
+    assert.equal(visits[0].photoIPFS, "");
+    assert.equal(
+      await travelLog.read.hasVisited([user1.account.address, locationId]),
+      true
+    );
+  });
+
   it("잘못된 signer 서명 거부: 인가되지 않은 지갑이 서명한 경우 실패", async function () {
     const { travelLog, chainId } = await deployFixture();
 

@@ -18,7 +18,7 @@ import {
   TRAVEL_LOG_ABI,
   SEPOLIA_CHAIN_ID,
 } from "@/config/contract";
-import { Check, ImagePlus, LocateFixed } from "lucide-react";
+import { Check, ImagePlus, LocateFixed, Minus } from "lucide-react";
 import { DEMO_MODE, MOCK_COORDS_KEY } from "@/config/demo";
 import { PassportStamp } from "@/components/PassportStamp";
 import { LocationsStatus } from "@/components/LocationsStatus";
@@ -312,6 +312,13 @@ export default function CheckInPage() {
 
   const openPhotoPicker = () => photoInputRef.current?.click();
 
+  // 사진은 선택: 고른 사진과 업로드 기록, 사진 관련 에러를 함께 지움
+  const removePhoto = () => {
+    setPhotoFile(null);
+    setUploadedPhoto(null);
+    if (flowError && flowError.kind !== "general") setFlowError(null);
+  };
+
   // 1단계: 브라우저에서 줄인 사진을 백엔드 /upload로 올리고 CID를 받음
   const uploadPhoto = async (file: File): Promise<string> => {
     if (uploadedPhoto?.file === file) return uploadedPhoto.cid;
@@ -404,7 +411,7 @@ export default function CheckInPage() {
     };
   };
 
-  // 도장 찍기: 사진 업로드 -> 서명 받기 -> recordVisit (서명 유효시간 5분이라 업로드를 먼저 끝냄)
+  // 도장 찍기: (사진이 있으면) 사진 업로드 -> 서명 받기 -> recordVisit (서명 유효시간 5분이라 업로드를 먼저 끝냄)
   const handleStamp = async () => {
     if (isBusy) return;
     resetWrite();
@@ -421,10 +428,6 @@ export default function CheckInPage() {
       setFlowError({ kind: "general", message: "아직 내 위치를 확인하지 못했어요. 내 위치 다시 찾기를 눌러 주세요." });
       return;
     }
-    if (!photoFile) {
-      setFlowError({ kind: "general", message: "도장과 함께 남길 사진을 먼저 골라 주세요." });
-      return;
-    }
     if (!memo.trim()) {
       setFlowError({ kind: "general", message: "여권에 남길 한 줄을 적어 주세요." });
       return;
@@ -433,8 +436,12 @@ export default function CheckInPage() {
     setFlowError(null);
 
     try {
-      setStep("uploading");
-      const cid = await uploadPhoto(photoFile);
+      // 사진이 없으면 업로드를 건너뛰고 photoIPFS는 빈 문자열
+      let cid = "";
+      if (photoFile) {
+        setStep("uploading");
+        cid = await uploadPhoto(photoFile);
+      }
 
       setStep("signing");
       const signed = await requestVisitSignature(address, location, userCoords);
@@ -634,7 +641,7 @@ export default function CheckInPage() {
 
         {/* 사진 + 한 줄 기록 */}
         <section className="rounded-card bg-card border border-line p-5 space-y-4">
-          <h2 className="text-base font-extrabold text-ink">사진과 한 줄</h2>
+          <h2 className="text-base font-extrabold text-ink">사진 (선택)과 한 줄</h2>
           <input
             ref={photoInputRef}
             type="file"
@@ -642,7 +649,7 @@ export default function CheckInPage() {
             onChange={handlePhotoChange}
             disabled={isBusy}
             className="sr-only"
-            aria-label="도장과 함께 남길 사진 고르기"
+            aria-label="도장과 함께 남길 사진 고르기 (선택)"
           />
 
           {photoPreviewUrl ? (
@@ -669,6 +676,14 @@ export default function CheckInPage() {
                 >
                   다른 사진 고르기
                 </button>
+                <button
+                  type="button"
+                  onClick={removePhoto}
+                  disabled={isBusy}
+                  className="block h-10 px-4 rounded-btn border border-line text-sm font-semibold text-muted disabled:opacity-40"
+                >
+                  사진 빼기
+                </button>
               </div>
             </div>
           ) : (
@@ -679,8 +694,8 @@ export default function CheckInPage() {
               className="w-full py-8 rounded-card border-2 border-dashed border-line flex flex-col items-center gap-1.5 text-ink disabled:opacity-40"
             >
               <ImagePlus className="w-6 h-6 text-muted" aria-hidden="true" />
-              <span className="text-sm font-semibold">사진 고르기</span>
-              <span className="text-xs text-muted">JPG, PNG, WEBP 사진</span>
+              <span className="text-sm font-semibold">사진 고르기 (선택)</span>
+              <span className="text-xs text-muted">JPG, PNG, WEBP 사진. 없이 찍어도 돼요</span>
             </button>
           )}
 
@@ -701,7 +716,15 @@ export default function CheckInPage() {
         <section className="rounded-card bg-card border border-line p-5 space-y-4" aria-live="polite">
           <ol className="flex items-start">
             {PROGRESS_STEPS.map((item, index) => {
-              const state = index < currentStepIndex ? "done" : index === currentStepIndex ? "current" : "pending";
+              // 진행 중에는 사진을 바꿀 수 없으므로 지금 사진 유무로 건너뜀을 판단
+              const isSkipped = item.key === "uploading" && !photoFile;
+              const state = isSkipped
+                ? "skipped"
+                : index < currentStepIndex
+                  ? "done"
+                  : index === currentStepIndex
+                    ? "current"
+                    : "pending";
               return (
                 <li
                   key={item.key}
@@ -720,12 +743,22 @@ export default function CheckInPage() {
                         ? "bg-point text-white"
                         : state === "current"
                           ? "bg-white text-point border-2 border-point"
-                          : "bg-bg text-muted border border-line"
+                          : state === "skipped"
+                            ? "bg-bg text-muted border border-dashed border-line"
+                            : "bg-bg text-muted border border-line"
                     }`}
                   >
-                    {state === "done" ? <Check className="w-4 h-4" strokeWidth={3} aria-hidden="true" /> : index + 1}
+                    {state === "done" ? (
+                      <Check className="w-4 h-4" strokeWidth={3} aria-hidden="true" />
+                    ) : state === "skipped" ? (
+                      <Minus className="w-3.5 h-3.5" strokeWidth={3} aria-hidden="true" />
+                    ) : (
+                      index + 1
+                    )}
                   </span>
-                  <span className={`text-xs ${state === "pending" ? "text-muted" : "text-ink font-semibold"}`}>{item.short}</span>
+                  <span className={`text-xs ${state === "pending" || state === "skipped" ? "text-muted" : "text-ink font-semibold"}`}>
+                    {state === "skipped" ? `${item.short} 건너뜀` : item.short}
+                  </span>
                 </li>
               );
             })}
@@ -777,10 +810,10 @@ export default function CheckInPage() {
           <button
             type="button"
             onClick={handleStamp}
-            disabled={!isConnected || isWrongNetwork || !userCoords || !photoFile || isBusy}
+            disabled={!isConnected || isWrongNetwork || !userCoords || isBusy}
             className="w-full py-4 rounded-btn bg-point text-white text-base font-extrabold disabled:opacity-40"
           >
-            {currentStep ? currentStep.status : !photoFile ? "사진을 고르면 찍을 수 있어요" : "도장 찍기"}
+            {currentStep ? currentStep.status : "도장 찍기"}
           </button>
         </section>
       </div>
