@@ -12,10 +12,11 @@ import { EmptyStampSlot, StampSticker } from "@/components/StampSticker";
 import { PageContainer } from "@/components/shell/PageContainer";
 import { ConnectWalletButton } from "@/components/shell/ConnectWalletButton";
 import { useMyVisits, type SpotStamp } from "@/hooks/useMyVisits";
+import { useRegionProgress } from "@/hooks/useRegionProgress";
 import { useRegions } from "@/hooks/useRegions";
 import { getRegionColor } from "@/theme/regions";
 import { getPhotoUrl } from "@/utils/ipfs";
-import { NATIONWIDE_TARGET, buildRegionProgress, getRegionOrder } from "@/utils/regions";
+import { NATIONWIDE_TARGET, getRegionOrder } from "@/utils/regions";
 import { useVisitLogs } from "@/utils/visitLogs";
 
 function formatKoreanDate(timestamp: bigint): string {
@@ -96,9 +97,17 @@ function VisitHistory({ stamp, address }: { stamp: SpotStamp; address: `0x${stri
             <li key={`${visit.timestamp.toString()}-${index}`} className="rounded-card border border-line p-4 space-y-3">
               <div className="flex items-center justify-between gap-3 text-sm">
                 <span className="font-semibold text-ink">{formatKoreanDate(visit.timestamp)}</span>
-                {index === 0 && stamp.count > 1 && (
-                  <span className="text-[11px] font-semibold text-muted">가장 최근</span>
-                )}
+                <span className="flex items-center gap-1.5">
+                  {/* 피드에 공유하지 않은 기록: 내 여권에서만 보임 (온체인 기록은 그대로 공개) */}
+                  {!visit.shared && (
+                    <span className="h-5 px-2 rounded-full border border-line text-[11px] font-semibold text-muted flex items-center">
+                      나만 보기
+                    </span>
+                  )}
+                  {index === 0 && stamp.count > 1 && (
+                    <span className="text-[11px] font-semibold text-muted">가장 최근</span>
+                  )}
+                </span>
               </div>
               {photoUrl && (
                 // eslint-disable-next-line @next/next/no-img-element -- IPFS 게이트웨이 이미지를 그대로 lazy 로드
@@ -150,23 +159,29 @@ export default function PassportPage() {
     setCoverState(reduced ? "opened" : "opening");
   };
 
-  // 지역별 진행도와 마스터 뱃지: 서로 다른 명소 기준 (명소 수는 /locations 응답에서 계산)
-  const regionOrder = useMemo(() => getRegionOrder(my.locations, regions), [my.locations, regions]);
-  const regionProgress = useMemo(
-    () => buildRegionProgress(my.locations, regionOrder, my.visitedIds),
-    [my.locations, regionOrder, my.visitedIds]
-  );
-  const completedRegions = regionProgress.filter((p) => p.complete);
-  const startedRegions = regionProgress.filter((p) => p.visited > 0);
-  const untouchedRegions = regionProgress.filter((p) => p.visited === 0);
+  // 지역 진행도와 마스터 뱃지: 컨트랙트 getRegionProgress / isRegionMaster 결과만 씀 (프론트에서 계산하지 않음)
+  const chain = useRegionProgress();
+  const chainReady = chain.status === "ready";
+  const progressByName = useMemo(() => new Map(chain.progress.map((p) => [p.name, p])), [chain.progress]);
+  const onchainRegions = chain.progress.filter((p) => p.total > 0);
+  const completedRegions = onchainRegions.filter((p) => p.isMaster);
+  const startedCount = onchainRegions.filter((p) => p.visited > 0).length;
+  const untouchedRegions = onchainRegions.filter((p) => p.visited === 0);
   const isNationwide = completedRegions.length >= NATIONWIDE_TARGET;
 
   // 아직 완성하지 못한 지역 중 남은 곳이 가장 적은 지역
   const nextRegion = useMemo(() => {
-    const candidates = regionProgress.filter((p) => !p.complete && p.visited > 0);
+    const candidates = chain.progress.filter((p) => !p.isMaster && p.visited > 0);
     if (candidates.length === 0) return null;
     return candidates.reduce((best, p) => (p.total - p.visited < best.total - best.visited ? p : best));
-  }, [regionProgress]);
+  }, [chain.progress]);
+
+  // 스티커 섹션 순서: /regions 순서. 도장이 있는 지역만 섹션으로 보여줌 (화면 배치용, 진행도 계산 아님)
+  const regionOrder = useMemo(() => getRegionOrder(my.locations, regions), [my.locations, regions]);
+  const stampRegions = useMemo(
+    () => regionOrder.filter((name) => my.stamps.some((stamp) => stamp.location.region === name)),
+    [regionOrder, my.stamps]
+  );
 
   const openStamp = openStampId !== null ? my.stampByLocation.get(openStampId) ?? null : null;
 
@@ -231,8 +246,8 @@ export default function PassportPage() {
           </div>
           <div className="rounded-card bg-card border border-line p-4">
             <p className="text-4xl font-extrabold text-ink tabular-nums leading-none">
-              {startedRegions.length}
-              <span className="text-xl text-muted">/{regionProgress.length}</span>
+              {chainReady ? startedCount : "–"}
+              {chainReady && <span className="text-xl text-muted">/{onchainRegions.length}</span>}
             </p>
             <p className="mt-2 text-sm font-semibold text-ink">방문한 지역</p>
           </div>
@@ -241,6 +256,15 @@ export default function PassportPage() {
         {/* 뱃지: 마스터 뱃지와 다음 목표 */}
         <section className="rounded-card bg-card border border-line p-4 space-y-4">
           <h2 className="text-base font-extrabold text-ink">뱃지</h2>
+          {chain.status === "loading" && <p className="text-sm text-muted">블록체인에서 뱃지를 확인하는 중이에요</p>}
+          {chain.status === "error" && (
+            <div role="alert" className="flex items-center justify-between gap-3 rounded-btn bg-bg px-3 py-2.5 text-sm text-ink">
+              <span>지역 진행도를 블록체인에서 불러오지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.</span>
+              <button type="button" onClick={chain.retry} className="shrink-0 font-semibold underline underline-offset-4">
+                다시 시도
+              </button>
+            </div>
+          )}
           {completedRegions.length > 0 && (
             <div className="flex flex-wrap items-center gap-4 pt-1">
               {isNationwide && <NationwideBadge completedCount={completedRegions.length} />}
@@ -249,6 +273,7 @@ export default function PassportPage() {
               ))}
             </div>
           )}
+          {chainReady && (
           <p className="text-sm text-muted leading-relaxed">
             {nextRegion
               ? `${nextRegion.name} ${nextRegion.total - nextRegion.visited}곳만 더 가면 ${nextRegion.name} 마스터예요.`
@@ -257,30 +282,32 @@ export default function PassportPage() {
                 : "새 지역에서 도장을 모아 보세요."}{" "}
             {!isNationwide && `마스터 뱃지 ${NATIONWIDE_TARGET}개를 모으면 전국 일주 뱃지가 붙어요.`}
           </p>
+          )}
         </section>
 
         {/* 지역별 스티커 섹션: 방문한 명소는 스티커, 아직 안 간 명소는 점선 빈칸 */}
-        {startedRegions.map((progress) => {
-          const color = getRegionColor(progress.name);
-          const spots = my.locations.filter((loc) => loc.region === progress.name);
-          const ratio = progress.total > 0 ? progress.visited / progress.total : 0;
+        {stampRegions.map((regionName) => {
+          const color = getRegionColor(regionName);
+          const spots = my.locations.filter((loc) => loc.region === regionName);
+          const progress = progressByName.get(regionName);
+          const ratio = progress && progress.total > 0 ? progress.visited / progress.total : 0;
           return (
-            <section key={progress.name} className="rounded-card bg-card border border-line p-4 sm:p-5 space-y-5">
+            <section key={regionName} className="rounded-card bg-card border border-line p-4 sm:p-5 space-y-5">
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-3">
                   <h2
                     className="inline-flex items-center h-8 px-3.5 rounded-full text-base font-extrabold"
                     style={{ backgroundColor: color.fill, color: color.on }}
                   >
-                    {progress.name}
+                    {regionName}
                   </h2>
                   <span className="flex items-center gap-2 text-sm font-semibold text-ink tabular-nums">
-                    {progress.complete && (
+                    {progress?.isMaster && (
                       <span className="h-6 px-2 rounded-full bg-lemon text-[11px] font-extrabold text-ink flex items-center">
                         마스터
                       </span>
                     )}
-                    {progress.visited}/{progress.total}
+                    {progress ? `${progress.visited}/${progress.total}` : "–"}
                   </span>
                 </div>
                 <div className="h-2 rounded-full overflow-hidden" style={{ backgroundColor: color.tint }} aria-hidden="true">

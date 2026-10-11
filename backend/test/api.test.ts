@@ -37,13 +37,18 @@ describe("GPS Verification Backend API", () => {
     assert.equal(typeof gyeongpo.lng, "number");
   });
 
-  it("GET /regions - 지역 순서, 명소 수, 지도 좌표를 반환해야 함", async () => {
+  it("GET /regions - 지역 순서, 온체인 regionId, 명소 수, 지도 좌표를 반환해야 함", async () => {
     const res = await request(app).get("/regions");
 
     assert.equal(res.status, 200);
     assert.deepEqual(
       res.body.map((r: any) => r.name),
       ["강원", "서울", "경기·인천", "충청", "전주", "전남", "경주", "대구", "부산", "경남", "제주"]
+    );
+    // regionId는 등록 스크립트와 같이 regions.json 순서 + 1 (강원=1 … 제주=11)
+    assert.deepEqual(
+      res.body.map((r: any) => r.regionId),
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     );
     for (const region of res.body) {
       assert.equal(region.locationCount, 4);

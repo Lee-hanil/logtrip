@@ -10,7 +10,7 @@ import {
   type BenefitVerifyRequest,
   type VerifyVisitRequest,
 } from "./types.js";
-import { loadData } from "./data.js";
+import { loadData, toRegionId } from "./data.js";
 import { calculateDistanceMeters } from "./utils/haversine.js";
 import { createVisitSignature, generateNonce } from "./services/signer.js";
 import { createHasVisitedReader, type HasVisitedFn } from "./services/chain.js";
@@ -101,11 +101,12 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
     res.json(locations);
   });
 
-  // 1-1. GET /regions - 지역 목록 (명소 수, 지도 이동용 중심 좌표·레벨)
+  // 1-1. GET /regions - 지역 목록 (온체인 regionId, 명소 수, 지도 이동용 중심 좌표·레벨)
   app.get("/regions", (_req: Request, res: Response) => {
     res.json(
-      regions.map((region) => ({
+      regions.map((region, index) => ({
         ...region,
+        regionId: toRegionId(index),
         locationCount: locations.filter((loc) => loc.region === region.name).length,
       }))
     );

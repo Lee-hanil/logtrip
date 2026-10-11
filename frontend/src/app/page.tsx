@@ -11,6 +11,7 @@ import { SpotSheet, getSheetHeights, type SheetSnap } from "@/components/map/Spo
 import { type SpotView } from "@/components/map/SpotCard";
 import { DEMO_MODE, MOCK_COORDS_KEY } from "@/config/demo";
 import { useLocations } from "@/hooks/useLocations";
+import { useRegionProgress } from "@/hooks/useRegionProgress";
 import { useRegions } from "@/hooks/useRegions";
 import { calculateDistanceMeters } from "@/utils/haversine";
 import {
@@ -188,7 +189,7 @@ export default function HomePage() {
     if (!address) return [];
     return locations.map((loc) => ({
       address: TRAVEL_LOG_ADDRESS,
-      abi: TRAVEL_LOG_ABI as any,
+      abi: TRAVEL_LOG_ABI,
       functionName: "hasVisited",
       args: [address, BigInt(loc.id)],
     }));
@@ -222,15 +223,24 @@ export default function HomePage() {
     return map;
   }, [locations]);
 
-  const countProgress = useCallback(
-    (spots: LocationItem[]): ChipProgress => ({
-      visited: spots.filter((loc) => visitedMap.get(loc.id)).length,
-      total: spots.length,
-    }),
-    [visitedMap]
+  // 칩 진행도: 지갑이 연결돼 있으면 컨트랙트 getRegionProgress 결과, 아니면 명소 수만 (프론트에서 방문 수를 세지 않음)
+  const chainProgress = useRegionProgress();
+  const showChainProgress = isConnected && chainProgress.status === "ready";
+  const progressOf = useCallback(
+    (regionName: string | null): ChipProgress => {
+      if (showChainProgress) {
+        const rows =
+          regionName === null ? chainProgress.progress : chainProgress.progress.filter((p) => p.name === regionName);
+        return {
+          visited: rows.reduce((sum, p) => sum + p.visited, 0),
+          total: rows.reduce((sum, p) => sum + p.total, 0),
+        };
+      }
+      const spots = regionName === null ? locations : locationsByRegion.get(regionName) ?? [];
+      return { visited: 0, total: spots.length };
+    },
+    [showChainProgress, chainProgress.progress, locations, locationsByRegion]
   );
-  const progressOf = (regionName: string | null) =>
-    countProgress(regionName === null ? locations : locationsByRegion.get(regionName) ?? []);
 
   // 대체 지도에서 보고 있는 범위
   const fallbackBounds: Bounds =
@@ -266,7 +276,7 @@ export default function HomePage() {
     if (loadingLocations) return "명소를 불러오는 중이에요";
     if (selectedRegion !== null) {
       const { visited, total } = progressOf(selectedRegion);
-      return isConnected ? `${selectedRegion} 도장 ${visited}/${total}` : `${selectedRegion} 명소 ${total}곳`;
+      return showChainProgress ? `${selectedRegion} 도장 ${visited}/${total}` : `${selectedRegion} 명소 ${total}곳`;
     }
     return sheetSpots.length > 0 ? `지금 보이는 명소 ${sheetSpots.length}곳` : "지도를 움직여 명소를 찾아보세요";
   })();
@@ -841,7 +851,7 @@ export default function HomePage() {
         progressOf={progressOf}
         overall={progressOf(null)}
         rootRef={chipsRef}
-        isConnected={isConnected}
+        isConnected={showChainProgress}
         regionsError={regionsError}
         retryingRegions={retryingRegions}
         onRetryRegions={retryRegions}

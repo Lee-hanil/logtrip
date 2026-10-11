@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
   useAccount,
+  usePublicClient,
   useSwitchChain,
   useReadContract,
   useWriteContract,
   useWaitForTransactionReceipt,
 } from "wagmi";
 import { sepolia } from "wagmi/chains";
+import { BaseError, ContractFunctionRevertedError, parseEventLogs } from "viem";
 import { type LocationItem, type VerifyVisitResponse } from "@/types";
 import { calculateDistanceMeters } from "@/utils/haversine";
 import {
@@ -24,6 +26,7 @@ import { PassportStamp } from "@/components/PassportStamp";
 import { LocationsStatus } from "@/components/LocationsStatus";
 import { formatDistance } from "@/components/map/SpotCard";
 import { useLocations } from "@/hooks/useLocations";
+import { useRegions } from "@/hooks/useRegions";
 import { RegionTag } from "@/components/RegionTag";
 import { MAX_PHOTO_BYTES, isAcceptedPhotoType, resizePhotoToJpeg } from "@/utils/image";
 import { PageContainer } from "@/components/shell/PageContainer";
@@ -60,12 +63,34 @@ class FlowFailure extends Error {
   }
 }
 
+// TravelLog v2 커스텀 에러 -> 원인과 해결 방법
+const CONTRACT_ERROR_MESSAGES: Record<string, string> = {
+  LocationNotRegistered: "이 명소는 아직 블록체인에 등록되지 않아 도장을 찍을 수 없어요. 지도에서 다른 명소를 골라 주세요.",
+  LocationIdOutOfRange: "이 명소는 블록체인에 등록할 수 없는 번호예요. 지도에서 다른 명소를 골라 주세요.",
+  EnforcedPause: "지금은 도장 찍기가 잠시 멈춰 있어요. 잠시 후 다시 시도해 주세요.",
+  SignatureExpired: "위치 확인 서명의 유효시간 5분이 지났어요. 다시 시도하면 새 서명을 받아요.",
+  NonceUsed: "이미 도장을 찍는 데 사용한 서명이에요. 다시 시도하면 새 서명을 받아요.",
+  InvalidSignature: "위치 확인 서명이 지금 지갑과 맞지 않아요. 지갑을 바꿨다면 같은 지갑으로 다시 시도하세요.",
+};
+
+// 에러 체인에서 컨트랙트 커스텀 에러 이름을 찾음 (simulateContract가 ABI로 디코딩한 값)
+function getRevertErrorName(error: unknown): string | null {
+  if (!(error instanceof BaseError)) return null;
+  const reverted = error.walk((e) => e instanceof ContractFunctionRevertedError);
+  return reverted instanceof ContractFunctionRevertedError ? reverted.data?.errorName ?? null : null;
+}
+
 /**
  * 에러 상황을 사과 없이 원인과 해결 방법으로 안내하는 한국어 변환 함수
  */
 function parseTransactionError(error: unknown, currentChainId?: number): string {
   if (currentChainId && currentChainId !== SEPOLIA_CHAIN_ID) {
     return "연결된 네트워크가 Sepolia가 아니에요. 지갑에서 Sepolia로 바꾼 뒤 다시 눌러 주세요.";
+  }
+
+  const errorName = getRevertErrorName(error);
+  if (errorName && CONTRACT_ERROR_MESSAGES[errorName]) {
+    return CONTRACT_ERROR_MESSAGES[errorName];
   }
 
   const rawMessage =
@@ -83,18 +108,6 @@ function parseTransactionError(error: unknown, currentChainId?: number): string 
     (error as any)?.code === 4001
   ) {
     return "지갑에서 승인을 취소했어요. 도장을 찍으려면 다시 눌러 승인해 주세요.";
-  }
-
-  if (lower.includes("signature expired")) {
-    return "위치 확인 서명의 유효시간 5분이 지났어요. 다시 시도하면 새 서명을 받아요.";
-  }
-
-  if (lower.includes("nonce already used")) {
-    return "이미 도장을 찍는 데 사용한 서명이에요. 다시 시도하면 새 서명을 받아요.";
-  }
-
-  if (lower.includes("invalid signature") || lower.includes("ecdsainvalidsignature")) {
-    return "서명한 지갑 주소와 현재 지갑 주소가 달라요. 같은 지갑으로 다시 시도하세요.";
   }
 
   // 영어 원문은 화면에 붙이지 않음 (호출한 쪽에서 콘솔에만 남김)
@@ -149,8 +162,14 @@ export default function CheckInPage() {
   });
 
   const { data: txHash, writeContractAsync, reset: resetWrite } = useWriteContract();
+  const publicClient = usePublicClient({ chainId: SEPOLIA_CHAIN_ID });
+  const { regions } = useRegions();
+
+  // 피드 공유 여부 (기본 켜짐). 서명 대상이 아니라 사용자가 고름
+  const [shareToFeed, setShareToFeed] = useState(true);
 
   const {
+    data: receipt,
     isLoading: isWaitingBlockConfirmation,
     isSuccess: isTxConfirmed,
     error: receiptError,
@@ -161,6 +180,21 @@ export default function CheckInPage() {
     // 기본 180초 타임아웃을 끄고 확정될 때까지 계속 확인 (늦어지면 아래 안내만 보여줌)
     timeout: 0,
   });
+
+  // 이 트랜잭션으로 완성한 지역 (RegionCompleted 이벤트, regionId -> GET /regions 이름)
+  const completedRegionNames = useMemo(() => {
+    if (!receipt || !address) return [];
+    try {
+      return parseEventLogs({ abi: TRAVEL_LOG_ABI, logs: receipt.logs, eventName: "RegionCompleted" })
+        .filter((log) => log.address.toLowerCase() === TRAVEL_LOG_ADDRESS.toLowerCase())
+        .map((log) => log.args as { user?: string; regionId?: number })
+        .filter((args) => args.user?.toLowerCase() === address.toLowerCase())
+        .map((args) => regions.find((r) => r.regionId === Number(args.regionId))?.name)
+        .filter((name): name is string => Boolean(name));
+    } catch {
+      return [];
+    }
+  }, [receipt, address, regions]);
 
   // 해시를 받은 뒤 45초가 지나도 확정되지 않으면 "늦어지고 있어요" 안내
   const [isConfirmSlow, setIsConfirmSlow] = useState(false);
@@ -447,21 +481,28 @@ export default function CheckInPage() {
       const signed = await requestVisitSignature(address, location, userCoords);
 
       setStep("wallet");
+      // v2 recordVisit(locationId, photoIPFS, memo, shared, nonce, deadline, signature)
+      const contractCall = {
+        chainId: SEPOLIA_CHAIN_ID,
+        address: TRAVEL_LOG_ADDRESS,
+        abi: TRAVEL_LOG_ABI,
+        functionName: "recordVisit",
+        args: [
+          BigInt(location.id),
+          cid,
+          memo.trim(),
+          shareToFeed,
+          BigInt(signed.nonce),
+          BigInt(signed.deadline),
+          signed.signature,
+        ],
+      } as const;
       try {
-        await writeContractAsync({
-          chainId: SEPOLIA_CHAIN_ID,
-          address: TRAVEL_LOG_ADDRESS,
-          abi: TRAVEL_LOG_ABI,
-          functionName: "recordVisit",
-          args: [
-            BigInt(location.id),
-            cid,
-            memo.trim(),
-            BigInt(signed.nonce),
-            BigInt(signed.deadline),
-            signed.signature,
-          ],
-        });
+        // 지갑 승인 전에 미리 실행해 커스텀 에러(미등록 명소, 일시정지 등)를 이름으로 받음. 실패하면 지갑 창을 띄우지 않음
+        if (publicClient) {
+          await publicClient.simulateContract({ ...contractCall, account: address });
+        }
+        await writeContractAsync(contractCall);
       } catch (err) {
         console.error("[check-in] recordVisit 실패:", err);
         throw new FlowFailure("general", parseTransactionError(err, chainId));
@@ -531,6 +572,19 @@ export default function CheckInPage() {
               <h2 className="text-2xl font-extrabold text-ink">도장을 받았어요</h2>
               <p className="text-sm text-muted">{location.name} 방문이 여권에 기록됐어요.</p>
             </div>
+            {completedRegionNames.length > 0 && (
+              <div className="flex flex-wrap justify-center gap-2">
+                {completedRegionNames.map((name) => (
+                  <span
+                    key={name}
+                    className="sticker inline-flex items-center h-9 px-4 rounded-full bg-lemon text-sm font-extrabold text-ink"
+                    style={{ "--tilt": "-2deg" } as React.CSSProperties}
+                  >
+                    {name} 마스터 달성!
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="space-y-2.5">
               <Link href="/passport" className="block w-full py-4 rounded-btn bg-point text-white text-base font-extrabold">
                 내 여권 보기
@@ -710,6 +764,36 @@ export default function CheckInPage() {
               className="w-full p-3 text-sm bg-bg border border-line rounded-btn text-ink placeholder:text-muted focus:outline-none focus:border-point"
             />
           </label>
+
+          {/* 피드 공유 선택 (서명 대상 아님). 꺼도 온체인 기록은 공개라는 점을 함께 안내 */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-3">
+              <span id="share-to-feed-label" className="text-sm font-semibold text-ink">
+                피드에 공유하기
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={shareToFeed}
+                aria-labelledby="share-to-feed-label"
+                onClick={() => setShareToFeed((v) => !v)}
+                disabled={isBusy}
+                className={`relative w-12 h-7 shrink-0 rounded-full disabled:opacity-40 ${
+                  shareToFeed ? "bg-point" : "bg-line"
+                }`}
+              >
+                <span
+                  className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow-sticker ${
+                    shareToFeed ? "translate-x-5" : "translate-x-0"
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+            <p className="text-xs text-muted leading-relaxed">
+              공유하지 않아도 블록체인에는 기록이 남아 누구나 조회할 수 있어요. 피드에만 표시되지 않아요.
+            </p>
+          </div>
         </section>
 
         {/* 스텝: 사진, 서명, 승인, 확정 */}

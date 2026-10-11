@@ -1,3 +1,4 @@
+import { type Abi } from "viem";
 import { sepolia } from "wagmi/chains";
 import travelLogMetadata from "../../../shared/TravelLog.json";
 
@@ -20,7 +21,8 @@ if (envAddress) {
 
 export const TRAVEL_LOG_ADDRESS = (envAddress || travelLogMetadata.address) as `0x${string}`;
 
-export const TRAVEL_LOG_ABI = travelLogMetadata.abi;
+// JSON에서 읽어 리터럴 타입이 없으므로 Abi로 지정 (결과 타입은 호출하는 쪽에서 맞춤)
+export const TRAVEL_LOG_ABI = travelLogMetadata.abi as Abi;
 
 // 피드 이벤트 조회 시작 블록. 숫자가 아니면 null (피드에 "시작 블록이 설정되지 않았어요")
 function resolveDeployBlock(): bigint | null {

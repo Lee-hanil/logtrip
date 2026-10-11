@@ -7,6 +7,11 @@ const dataDir = path.resolve(__dirname, "../data");
 function readJson(fileName) {
     return JSON.parse(fs.readFileSync(path.join(dataDir, fileName), "utf-8"));
 }
+// 온체인 regionId = regions.json 순서 + 1 (0은 컨트랙트에서 "미등록").
+// contracts/scripts/lib/registration.ts의 등록 규칙과 같아야 함
+export function toRegionId(index) {
+    return index + 1;
+}
 // data/*.json 로드 + 참조 무결성 검사 (어긋나면 서버 시작 중단)
 export function loadData() {
     const locations = readJson("locations.json");

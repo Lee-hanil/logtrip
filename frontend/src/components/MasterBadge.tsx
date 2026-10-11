@@ -1,5 +1,6 @@
 "use client";
 
+import { ShieldCheck } from "lucide-react";
 import { getRegionColor } from "@/theme/regions";
 
 // 정적인 반짝임: 왼쪽 위 하이라이트 + 작은 별 두 개 (움직임 없음)
@@ -13,7 +14,7 @@ function Sparkle({ className }: { className: string }) {
   );
 }
 
-/** 지역 마스터 뱃지: 그 지역 명소를 모두 모으면 붙는 레몬 스티커 */
+/** 지역 마스터 뱃지: 그 지역 명소를 모두 모으면 붙는 레몬 스티커 (컨트랙트 isRegionMaster로 확인한 것만) */
 export function MasterBadge({ region, total }: { region: string; total: number }) {
   const color = getRegionColor(region);
   return (
@@ -28,6 +29,10 @@ export function MasterBadge({ region, total }: { region: string; total: number }
         {total}곳 완성
       </span>
       <p className="mt-1 text-base font-extrabold text-ink leading-tight">{region} 마스터</p>
+      <p className="mt-1.5 inline-flex items-center gap-0.5 text-[10px] font-semibold text-ink/70">
+        <ShieldCheck className="w-3 h-3" aria-hidden="true" />
+        블록체인에서 확인됨
+      </p>
     </div>
   );
 }

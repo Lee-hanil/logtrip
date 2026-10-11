@@ -9,19 +9,23 @@ export interface LocationItem {
   region?: string;
 }
 
-// GET /regions 응답 (backend/data/regions.json + 명소 수)
+// GET /regions 응답 (backend/data/regions.json + 온체인 regionId + 명소 수)
 export interface Region {
   name: string;
+  // 온체인 regionId (regions.json 순서 + 1, 백엔드가 계산)
+  regionId: number;
   center: { lat: number; lng: number };
   level: number;
   locationCount: number;
 }
 
+// TravelLog v2 getVisits 튜플 (uint32 locationId는 viem에서 number)
 export interface Visit {
-  locationId: bigint;
+  locationId: number;
+  timestamp: bigint;
+  shared: boolean;
   photoIPFS: string;
   memo: string;
-  timestamp: bigint;
 }
 
 export interface VerifyVisitResponse {

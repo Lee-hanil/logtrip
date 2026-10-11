@@ -14,6 +14,7 @@ export interface VisitLogItem {
   locationId: number;
   photoIPFS: string;
   memo: string;
+  shared: boolean; // 피드 공유 여부 (사용자 선택)
   timestamp: bigint;
   transactionHash: `0x${string}`;
   blockNumber: bigint;
@@ -24,8 +25,9 @@ const MIN_CHUNK_SIZE = 10n;
 const LOGS_ERROR = "기록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
 const START_BLOCK_MISSING_ERROR = "시작 블록이 설정되지 않았어요. shared/TravelLog.json의 deployBlock을 확인해 주세요.";
 
+// TravelLog v2 이벤트 (shared 포함)
 const VISIT_RECORDED_EVENT = parseAbiItem(
-  "event VisitRecorded(address indexed user, uint256 indexed locationId, string photoIPFS, string memo, uint64 timestamp)"
+  "event VisitRecorded(address indexed user, uint256 indexed locationId, string photoIPFS, string memo, bool shared, uint64 timestamp)"
 );
 
 // 성공한 블록 조회 범위 크기를 세션 동안 기억
@@ -118,6 +120,7 @@ export function useVisitLogs({
               locationId: Number(log.args.locationId ?? locationId),
               photoIPFS: log.args.photoIPFS ?? "",
               memo: log.args.memo ?? "",
+              shared: log.args.shared === true,
               timestamp: BigInt(log.args.timestamp ?? 0),
               transactionHash: log.transactionHash,
               blockNumber: log.blockNumber,

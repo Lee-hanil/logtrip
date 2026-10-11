@@ -103,10 +103,12 @@ export default function LocationFeedPage() {
   });
 
   // 목록에 있는 명소일 때만 이벤트를 조회
-  const { items, isLoading, errorMessage, retry } = useVisitLogs({
+  const { items: allItems, isLoading, errorMessage, retry } = useVisitLogs({
     locationId,
     enabled: Boolean(location),
   });
+  // 피드에는 방문자가 공유를 고른 기록(shared=true)만 보여줌
+  const items = allItems.filter((item) => item.shared);
 
   if (loadingLocations || locationsError) {
     return (
@@ -158,7 +160,7 @@ export default function LocationFeedPage() {
           <RegionTag region={location.region} />
           <h1 className="text-2xl font-extrabold text-ink leading-tight">{location.name}</h1>
           {location.description && <p className="text-sm text-muted leading-relaxed">{location.description}</p>}
-          <p className="pt-1 text-sm font-semibold text-ink tabular-nums">인증된 방문 {items.length}개</p>
+          <p className="pt-1 text-sm font-semibold text-ink tabular-nums">공유된 방문 기록 {items.length}개</p>
         </header>
 
         {isLoading && items.length === 0 ? (
@@ -174,7 +176,7 @@ export default function LocationFeedPage() {
           </div>
         ) : items.length === 0 ? (
           <div className="rounded-card bg-card border border-line p-8 text-center space-y-1.5">
-            <p className="text-base font-extrabold text-ink">아직 이 명소에 도장이 없어요</p>
+            <p className="text-base font-extrabold text-ink">아직 이 명소에 공유된 기록이 없어요</p>
             <p className="text-sm text-muted">직접 가서 첫 도장을 찍어 보세요.</p>
           </div>
         ) : (
