@@ -1,11 +1,11 @@
 {
   "contractName": "TravelLog",
-  "deploymentId": "chain-11155111",
-  "address": "0x5cc7312f0a38422A93240D35f31b200066b92771",
-  "deployBlock": 11825509,
+  "deploymentId": "sepolia-v2",
+  "address": "0xD49e92b74c52E7B1eA5E1eB298a5a6E618b80609",
+  "deployBlock": 11892336,
   "chainId": 11155111,
   "signer": "0xCb9419767D766A36f7515A40842c26367cf83a23",
-  "exportedAt": "2026-10-11T14:01:32.554Z",
+  "exportedAt": "2026-10-11T14:43:40.064Z",
   "abi": [
     {
       "inputs": [
@@ -20,29 +20,64 @@
     },
     {
       "inputs": [],
-      "name": "ECDSAInvalidSignature",
+      "name": "EnforcedPause",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ExpectedPause",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "IndexOutOfBounds",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidRegion",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidSignature",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidSignerAddress",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "LengthMismatch",
       "type": "error"
     },
     {
       "inputs": [
         {
           "internalType": "uint256",
-          "name": "length",
+          "name": "locationId",
           "type": "uint256"
         }
       ],
-      "name": "ECDSAInvalidSignatureLength",
+      "name": "LocationIdOutOfRange",
       "type": "error"
     },
     {
       "inputs": [
         {
-          "internalType": "bytes32",
-          "name": "s",
-          "type": "bytes32"
+          "internalType": "uint256",
+          "name": "locationId",
+          "type": "uint256"
         }
       ],
-      "name": "ECDSAInvalidSignatureS",
+      "name": "LocationNotRegistered",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "NonceUsed",
       "type": "error"
     },
     {
@@ -68,6 +103,49 @@
       "type": "error"
     },
     {
+      "inputs": [],
+      "name": "SignatureExpired",
+      "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "locationId",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint8",
+          "name": "regionId",
+          "type": "uint8"
+        }
+      ],
+      "name": "LocationRegistered",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "previousOwner",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "newOwner",
+          "type": "address"
+        }
+      ],
+      "name": "OwnershipTransferStarted",
+      "type": "event"
+    },
+    {
       "anonymous": false,
       "inputs": [
         {
@@ -90,6 +168,44 @@
       "anonymous": false,
       "inputs": [
         {
+          "indexed": false,
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "name": "Paused",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint8",
+          "name": "regionId",
+          "type": "uint8"
+        }
+      ],
+      "name": "RegionCompleted",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "oldSigner",
+          "type": "address"
+        },
+        {
           "indexed": true,
           "internalType": "address",
           "name": "newSigner",
@@ -97,6 +213,19 @@
         }
       ],
       "name": "SignerUpdated",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "name": "Unpaused",
       "type": "event"
     },
     {
@@ -128,6 +257,12 @@
         },
         {
           "indexed": false,
+          "internalType": "bool",
+          "name": "shared",
+          "type": "bool"
+        },
+        {
+          "indexed": false,
           "internalType": "uint64",
           "name": "timestamp",
           "type": "uint64"
@@ -135,6 +270,55 @@
       ],
       "name": "VisitRecorded",
       "type": "event"
+    },
+    {
+      "inputs": [],
+      "name": "MAX_LOCATION_ID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "acceptOwnership",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "internalType": "uint8",
+          "name": "regionId",
+          "type": "uint8"
+        }
+      ],
+      "name": "getRegionProgress",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "visited",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "total",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
     },
     {
       "inputs": [
@@ -154,9 +338,19 @@
         {
           "components": [
             {
-              "internalType": "uint256",
+              "internalType": "uint32",
               "name": "locationId",
-              "type": "uint256"
+              "type": "uint32"
+            },
+            {
+              "internalType": "uint64",
+              "name": "timestamp",
+              "type": "uint64"
+            },
+            {
+              "internalType": "bool",
+              "name": "shared",
+              "type": "bool"
             },
             {
               "internalType": "string",
@@ -167,11 +361,6 @@
               "internalType": "string",
               "name": "memo",
               "type": "string"
-            },
-            {
-              "internalType": "uint64",
-              "name": "timestamp",
-              "type": "uint64"
             }
           ],
           "internalType": "struct TravelLog.Visit",
@@ -214,9 +403,19 @@
         {
           "components": [
             {
-              "internalType": "uint256",
+              "internalType": "uint32",
               "name": "locationId",
-              "type": "uint256"
+              "type": "uint32"
+            },
+            {
+              "internalType": "uint64",
+              "name": "timestamp",
+              "type": "uint64"
+            },
+            {
+              "internalType": "bool",
+              "name": "shared",
+              "type": "bool"
             },
             {
               "internalType": "string",
@@ -227,11 +426,6 @@
               "internalType": "string",
               "name": "memo",
               "type": "string"
-            },
-            {
-              "internalType": "uint64",
-              "name": "timestamp",
-              "type": "uint64"
             }
           ],
           "internalType": "struct TravelLog.Visit[]",
@@ -291,8 +485,65 @@
       "type": "function"
     },
     {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "internalType": "uint8",
+          "name": "regionId",
+          "type": "uint8"
+        }
+      ],
+      "name": "isRegionMaster",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
       "inputs": [],
       "name": "owner",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "pause",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "paused",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "pendingOwner",
       "outputs": [
         {
           "internalType": "address",
@@ -321,6 +572,11 @@
           "type": "string"
         },
         {
+          "internalType": "bool",
+          "name": "shared",
+          "type": "bool"
+        },
+        {
           "internalType": "uint256",
           "name": "nonce",
           "type": "uint256"
@@ -337,6 +593,62 @@
         }
       ],
       "name": "recordVisit",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "name": "regionMask",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "locationId",
+          "type": "uint256"
+        }
+      ],
+      "name": "regionOf",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256[]",
+          "name": "locationIds",
+          "type": "uint256[]"
+        },
+        {
+          "internalType": "uint8[]",
+          "name": "regionIds",
+          "type": "uint8[]"
+        }
+      ],
+      "name": "registerLocations",
       "outputs": [],
       "stateMutability": "nonpayable",
       "type": "function"
@@ -385,6 +697,32 @@
       "name": "transferOwnership",
       "outputs": [],
       "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "unpause",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "visitedBitmap",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
       "type": "function"
     }
   ]
