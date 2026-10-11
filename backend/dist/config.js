@@ -16,28 +16,39 @@ else if (fs.existsSync(backendEnvPath)) {
 else {
     dotenv.config();
 }
-// shared/TravelLog.json 로드
+// shared/TravelLog.json: 컨트랙트 주소, 체인 ID, signer의 단일 기준 (contracts의 npm run export:shared가 생성)
 const sharedJsonPath = path.resolve(__dirname, "../../shared/TravelLog.json");
-let defaultContractAddress = "0x5cc7312f0a38422A93240D35f31b200066b92771";
-let defaultChainId = 11155111;
-// 배포 때 컨트랙트에 넣은 signer 주소 (시작 점검에서 SIGNER_PRIVATE_KEY와 비교)
-export let sharedSignerAddress = null;
-if (fs.existsSync(sharedJsonPath)) {
+function readShared() {
     try {
-        const sharedData = JSON.parse(fs.readFileSync(sharedJsonPath, "utf-8"));
-        if (sharedData.address && sharedData.address !== "NOT_DEPLOYED") {
-            defaultContractAddress = sharedData.address;
-        }
-        if (sharedData.chainId) {
-            defaultChainId = Number(sharedData.chainId);
-        }
-        if (typeof sharedData.signer === "string") {
-            sharedSignerAddress = sharedData.signer;
-        }
+        return JSON.parse(fs.readFileSync(sharedJsonPath, "utf-8"));
     }
-    catch (err) {
-        console.warn("[config] shared/TravelLog.json 읽기 실패, 기본값 사용");
+    catch {
+        return {};
     }
+}
+const shared = readShared();
+// 배포 때 컨트랙트에 넣은 signer 주소 (시작 점검에서 SIGNER_PRIVATE_KEY와 비교)
+export const sharedSignerAddress = typeof shared.signer === "string" ? shared.signer : null;
+// 환경변수가 shared 값을 덮어쓴 항목 (시작 점검에서 경고로 출력)
+export const configOverrides = [];
+const envContractAddress = process.env.CONTRACT_ADDRESS?.trim();
+const envChainId = process.env.CHAIN_ID?.trim();
+// 같은 값이어도 경고: 다음 export로 shared가 바뀌어도 이 값이 남아 옛 배포를 계속 가리키게 됨
+const PINNED_HINT = "shared가 바뀌어도 이 값이 남으니, 필요 없으면 .env에서 지우세요.";
+if (envContractAddress) {
+    configOverrides.push(envContractAddress.toLowerCase() === shared.address?.toLowerCase()
+        ? `CONTRACT_ADDRESS가 shared 주소와 같은 값으로 고정돼 있어요. ${PINNED_HINT}`
+        : `CONTRACT_ADDRESS가 shared 주소(${shared.address ?? "없음"}) 대신 ${envContractAddress}를 써요.`);
+}
+if (envChainId) {
+    configOverrides.push(Number(envChainId) === shared.chainId
+        ? `CHAIN_ID가 shared 체인 ID와 같은 값으로 고정돼 있어요. ${PINNED_HINT}`
+        : `CHAIN_ID가 shared 체인 ID(${shared.chainId ?? "없음"}) 대신 ${envChainId}를 써요.`);
+}
+const contractAddress = envContractAddress || shared.address;
+const chainId = Number(envChainId || shared.chainId);
+if (!contractAddress || !Number.isInteger(chainId) || chainId <= 0) {
+    throw new Error(`[config] 컨트랙트 주소나 체인 ID가 없어요. ${sharedJsonPath}가 있는지 확인하고, 없으면 contracts에서 npm run export:shared 를 실행하세요.`);
 }
 // 양의 정수 환경변수만 쓰고, 비었거나 잘못된 값이면 기본값
 function positiveIntEnv(name, fallback) {
@@ -48,8 +59,8 @@ export const config = {
     port: Number(process.env.PORT) || 4000,
     corsOrigin: process.env.CORS_ORIGIN || "http://localhost:3000",
     signerPrivateKey: (process.env.SIGNER_PRIVATE_KEY || ""),
-    contractAddress: (process.env.CONTRACT_ADDRESS || defaultContractAddress),
-    chainId: Number(process.env.CHAIN_ID) || defaultChainId,
+    contractAddress: contractAddress,
+    chainId,
     // 혜택 검증 시 hasVisited 조회용 Sepolia RPC
     rpcUrl: process.env.RPC_URL || "https://ethereum-sepolia-rpc.publicnode.com",
     // 사진 업로드용 Pinata 설정 (게이트웨이는 https:// 없이 도메인만)

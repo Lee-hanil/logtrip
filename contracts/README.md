@@ -23,50 +23,60 @@ npx hardhat keystore set SEPOLIA_PRIVATE_KEY
 ## 2. 컴파일 및 테스트
 
 ```shell
-# 컨트랙트 컴파일
 npx hardhat compile
+npx hardhat test          # TravelLog 단위 테스트 + 백엔드 연동 테스트 (먼저 backend에서 npm run build)
+```
 
-# 단위 테스트 실행 (Viem 기반 8개 테스트)
+---
+
+## 3. 배포 정보의 단일 기준: `shared/TravelLog.json`
+
+배포할 때 바뀌는 값은 모두 `shared/TravelLog.json` 한 곳에 모입니다. 백엔드(`backend/src/config.ts`)와 프론트(`frontend/src/config/contract.ts`)는 이 파일만 읽습니다.
+
+| 필드 | 내용 | 출처 (export 스크립트가 Ignition 배포 기록에서 읽음) |
+|---|---|---|
+| `address` | 컨트랙트 주소 | `deployed_addresses.json` |
+| `deployBlock` | 배포 블록 (피드 이벤트 조회 시작점) | `journal.jsonl`의 배포 트랜잭션 영수증 |
+| `chainId` | 체인 ID | `journal.jsonl` |
+| `signer` | 배포 시 넣은 백엔드 서명 주소 | `journal.jsonl`의 생성자 인자 |
+| `abi` | 실제 배포된 ABI | 배포 폴더의 `artifacts/TravelLogModule#TravelLog.json` |
+| `deploymentId` | Ignition 배포 ID | 실행 시 `DEPLOYMENT_ID` (기본 `sepolia-v2`) |
+
+환경변수 `CONTRACT_ADDRESS`, `CHAIN_ID`(백엔드), `NEXT_PUBLIC_CONTRACT_ADDRESS`, `NEXT_PUBLIC_DEPLOY_BLOCK`(프론트)은 지정했을 때만 이 값을 덮어쓰고, 덮어쓰면 백엔드 시작 로그와 브라우저 콘솔에 경고가 나옵니다.
+
+---
+
+## 4. v2 배포 순서 (Sepolia)
+
+v2는 새 배포 ID `sepolia-v2`로 배포해서 v1 배포 기록(`ignition/deployments/chain-11155111`)과 섞이지 않습니다. signer는 `ignition/parameters.json`의 값(지금 v1 온체인 signer와 같은 `0xCb9419767D766A36f7515A40842c26367cf83a23`)을 씁니다. 배포 키와 RPC는 Hardhat keystore의 `SEPOLIA_PRIVATE_KEY`, `SEPOLIA_RPC_URL`을 씁니다. 네트워크 명령마다 keystore 비밀번호를 묻습니다.
+
+```shell
+cd contracts
+
+# 0. 준비: keystore 키 확인, 컴파일, 테스트 (배포 계정에 Sepolia ETH 필요)
+npx hardhat keystore list
+npx hardhat compile
 npx hardhat test
-```
 
----
-
-## 3. Sepolia 배포 (Hardhat Ignition)
-
-`TravelLog` 컨트랙트는 배포 시 생성자 인자로 GPS 검증 백엔드의 `signer` 주소를 전달받습니다.
-기본 signer 주소(`0xCb9419767D766A36f7515A40842c26367cf83a23`)가 설정되어 있습니다.
-
-```shell
-# 기본 배포 명령어
-npx hardhat ignition deploy ./ignition/modules/TravelLog.ts --parameters ./ignition/parameters.json --network sepolia
-
-# 또는 npm 스크립트 실행
+# 1. 배포 (Ignition이 확인을 물으면 y)
 npm run deploy:sepolia
-```
 
-### 파라미터 변경 배포
-`signer` 주소를 변경하려면 `ignition/parameters.json`을 수정하거나 명령줄 인자로 전달할 수 있습니다:
-```json
-{
-  "TravelLogModule": {
-    "signer": "0xCb9419767D766A36f7515A40842c26367cf83a23"
-  }
-}
-```
+# 2. 명소 등록: backend/data의 locations.json, regions.json을 읽어 registerLocations 호출
+#    regionId = regions.json 순서 + 1 (강원=1 … 제주=11, 0은 컨트랙트에서 "미등록")
+#    이미 같은 지역으로 등록된 명소는 건너뛰므로 다시 실행해도 안전. 끝나면 지역별 검사 표 출력
+npm run register:sepolia
 
----
+# 3. 확인 (읽기만 함): signer, owner, paused, 지역별 regionMask 비트 수 = 명소 수, 명소별 regionOf
+npm run check:sepolia
 
-## 4. ABI 및 배포 주소 내보내기 (shared/ 디렉토리)
-
-배포가 완료되면 프론트엔드 및 백엔드에서 공용으로 참조할 수 있도록 컨트랙트 주소와 ABI를 프로젝트 루트의 `shared/` 폴더로 내보냅니다:
-
-```shell
-npx hardhat run scripts/export-deployment.ts
-# 또는
+# 4. 앱 전환: 프론트·백엔드를 v2 ABI에 맞게 바꾼 뒤에 실행
 npm run export:shared
+npm run check:sepolia     # shared/TravelLog.json이 v2를 가리키는지 다시 확인
 ```
 
-- 생성되는 파일:
-  - `shared/TravelLog.json`: 컨트랙트명, 배포 주소, 네트워크, 체인 ID, signer, ABI 전체 포함
-  - `shared/TravelLog.abi.json`: 순수 ABI 배열
+> **주의**: 4번 `export:shared`를 실행하면 `shared/TravelLog.json`이 v2 주소와 ABI로 바뀌고, 백엔드와 프론트가 바로 v2를 씁니다. 프론트가 아직 v1 기준(`recordVisit` 인자, `VisitRecorded` 이벤트, 에러 문자열)이면 체크인과 피드가 깨지므로, 프론트 v2 반영 전에는 1~3번까지만 실행하세요. 그동안 앱은 v1을 계속 씁니다. export 후에는 백엔드를 재시작하고 프론트를 다시 빌드하세요.
+
+v1 정보로 되돌리려면 `DEPLOYMENT_ID=chain-11155111 npm run export:shared`를 실행합니다.
+
+### signer 변경
+배포 전이면 `ignition/parameters.json`의 `TravelLogModule.signer`를 바꿉니다. 배포 후에는 owner가 `setSigner`를 호출하고, `npm run check:sepolia`로 온체인 signer를 확인한 뒤 백엔드 `SIGNER_PRIVATE_KEY`와 맞춥니다.

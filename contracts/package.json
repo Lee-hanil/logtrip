@@ -5,7 +5,9 @@
   "scripts": {
     "test": "hardhat test",
     "compile": "hardhat compile",
-    "deploy:sepolia": "hardhat ignition deploy ./ignition/modules/TravelLog.ts --parameters ./ignition/parameters.json --network sepolia",
+    "deploy:sepolia": "hardhat ignition deploy ./ignition/modules/TravelLog.ts --parameters ./ignition/parameters.json --network sepolia --deployment-id sepolia-v2",
+    "register:sepolia": "hardhat run scripts/register-locations.ts --network sepolia",
+    "check:sepolia": "hardhat run scripts/check-deployment.ts --network sepolia",
     "export:shared": "hardhat run scripts/export-deployment.ts"
   },
   "devDependencies": {

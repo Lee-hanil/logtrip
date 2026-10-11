@@ -1,7 +1,7 @@
 import { isAddressEqual, isAddress, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
-import { config, sharedSignerAddress } from "./config.js";
+import { config, configOverrides, sharedSignerAddress } from "./config.js";
 
 const isSet = (value: string | undefined) => (value && value.trim() ? "설정됨" : "비어있음");
 
@@ -46,6 +46,10 @@ export function logStartupCheck(): void {
   console.log(`[LogTrip Backend] PINATA_JWT: ${isSet(process.env.PINATA_JWT)}`);
   console.log(`[LogTrip Backend] PINATA_GATEWAY: ${isSet(process.env.PINATA_GATEWAY)}`);
   console.log(`[LogTrip Backend] CORS_ORIGIN: ${isSet(process.env.CORS_ORIGIN)}`);
+
+  for (const override of configOverrides) {
+    warnings.push(`환경변수가 shared/TravelLog.json 값을 덮어쓰고 있어요. ${override}`);
+  }
 
   for (const warning of warnings) {
     console.warn(`\n[LogTrip Backend] !!!!!!!! 경고 !!!!!!!!\n[LogTrip Backend] ${warning}\n`);

@@ -35,8 +35,10 @@ Concept: "regional color sticker book" for people in their 20s. Light, crisp, ap
 npx hardhat compile
 npx hardhat test                                  # all tests (node:test + viem)
 npx hardhat test nodejs test/TravelLog.ts         # single test file
-npm run deploy:sepolia                            # Ignition deploy, signer from ignition/parameters.json
-npm run export:shared                             # write ABI + address to ../shared/ (requires compile first)
+npm run deploy:sepolia                            # Ignition deploy (deployment id sepolia-v2), signer from ignition/parameters.json
+npm run register:sepolia                          # registerLocations from backend/data (regionId = regions.json index + 1)
+npm run check:sepolia                             # read-only check: signer, owner, paused, region masks
+npm run export:shared                             # write address, deployBlock, chainId, signer, ABI to ../shared/ from the Ignition deployment (DEPLOYMENT_ID, default sepolia-v2)
 npx hardhat keystore set SEPOLIA_RPC_URL          # also SEPOLIA_PRIVATE_KEY
 ```
 For test writing, `hardhat.config.ts`, or network interaction, use the `hardhat` / `hardhat-toolbox-viem` skills under `contracts/.agents/skills/` (see `contracts/CLAUDE.md`).
@@ -73,7 +75,7 @@ No frontend tests exist.
 2. **GPS verification**: frontend `check-in/[id]` sends `{userAddress, locationId, lat, lng}` to `POST /verify-visit`. Backend (`backend/src/app.ts`) computes Haversine distance, returns 403 if outside radius, otherwise returns `{nonce, deadline, signature}` (128-bit random nonce, 5-minute deadline).
 3. **Signature format must match on both sides**: `backend/src/services/signer.ts` signs `keccak256(abi.encodePacked(user, locationId, nonce, deadline, chainId, contractAddress))` as an EIP-191 personal message; `TravelLog.recordVisit` rebuilds the same hash with `msg.sender`, `block.chainid`, `address(this)` and recovers via `MessageHashUtils.toEthSignedMessageHash` + `ECDSA.recover`. Changing the field list/order requires updating the signer, the contract, and the `createSignature` helper in `contracts/test/TravelLog.ts`.
 4. **On-chain write**: the user's wallet calls `recordVisit(locationId, photoIPFS, memo, nonce, deadline, signature)`. Nonces are per-user (`isNonceUsed[user][nonce]`). The contract does not block repeat visits to the same location.
-5. **Reads**: the passport reads `getVisits` through `useMyVisits`; the map uses `hasVisited` per location. The feed (`feed/[id]`) is public (anyone can read it, wallet or not); `hasVisited` only changes the CTA label. A feed post *is* the check-in memo: the only way to add one is a `recordVisit` that passed GPS verification and the backend signature. There is no separate feed-post storage, by decision. The feed scans `VisitRecorded` events with `getLogs` over a separate public RPC (`NEXT_PUBLIC_LOGS_RPC_URL`, default publicnode), starting from `NEXT_PUBLIC_DEPLOY_BLOCK` or `DEPLOYMENT_BLOCK` in `frontend/src/config/contract.ts`, through `useVisitLogs` in `frontend/src/utils/visitLogs.ts`, with a module-level cache per (location, user) filter. The passport's visit sheet uses the same hook with `user` to find transaction hashes, since `getVisits` has none, matching them by timestamp.
+5. **Reads**: the passport reads `getVisits` through `useMyVisits`; the map uses `hasVisited` per location. The feed (`feed/[id]`) is public (anyone can read it, wallet or not); `hasVisited` only changes the CTA label. A feed post *is* the check-in memo: the only way to add one is a `recordVisit` that passed GPS verification and the backend signature. There is no separate feed-post storage, by decision. The feed scans `VisitRecorded` events with `getLogs` over a separate public RPC (`NEXT_PUBLIC_LOGS_RPC_URL`, default publicnode), starting from `DEPLOYMENT_BLOCK` in `frontend/src/config/contract.ts` (`deployBlock` from `shared/TravelLog.json`, or `NEXT_PUBLIC_DEPLOY_BLOCK` if set), through `useVisitLogs` in `frontend/src/utils/visitLogs.ts`, with a module-level cache per (location, user) filter. The passport's visit sheet uses the same hook with `user` to find transaction hashes, since `getVisits` has none, matching them by timestamp.
 
 ## Architecture: partner benefit verification
 
@@ -91,17 +93,17 @@ The backend signer address (`0xCb94…3a23`) is set at deploy via Ignition param
 
 ## Shared contract metadata
 
-`shared/TravelLog.json` (address, chainId, signer, ABI) is produced by `contracts/scripts/export-deployment.ts` and consumed by:
-- frontend: `src/config/contract.ts` imports it for the ABI (address can be overridden by `NEXT_PUBLIC_CONTRACT_ADDRESS`)
-- backend: `src/config.ts` tries to read it for default address/chainId, then env vars take precedence
+`shared/TravelLog.json` (deploymentId, address, deployBlock, chainId, signer, ABI) is the single source for deployment values. `contracts/scripts/export-deployment.ts` writes it from the Ignition deployment record (no hardcoded values). It is consumed by:
+- frontend: `src/config/contract.ts` reads address, deployBlock and ABI (`NEXT_PUBLIC_CONTRACT_ADDRESS` / `NEXT_PUBLIC_DEPLOY_BLOCK` override only when set, with a console warning)
+- backend: `src/config.ts` reads address, chainId and signer (`CONTRACT_ADDRESS` / `CHAIN_ID` override only when set, with a startup warning); it refuses to start if neither is available
 
-After changing the contract ABI: compile, redeploy, `npm run export:shared`, and update `DEPLOYMENT_BLOCK` in the frontend config. The export script hardcodes `network: "sepolia"`, chainId, and signer.
+After changing the contract ABI: compile, redeploy, register, check, and run `npm run export:shared` only once the frontend matches the new ABI (see `contracts/README.md`).
 
 ## Config gotchas
 
 - Backend env loading order: `backend/.env`, then the repo-root `.env`. Tests bypass env by passing overrides to `createApp(customConfig)`.
 - Backend `RPC_URL` (Sepolia) is used only for the benefit `hasVisited` check; it falls back to `https://ethereum-sepolia-rpc.publicnode.com`.
-- Backend contract address/chainId precedence: `CONTRACT_ADDRESS` / `CHAIN_ID` env, then `shared/TravelLog.json`, then the hardcoded fallback `0x5cc7…2771` / 11155111 in `backend/src/config.ts`.
+- Backend contract address/chainId precedence: `CONTRACT_ADDRESS` / `CHAIN_ID` env (with a startup warning), then `shared/TravelLog.json`. There is no hardcoded fallback.
 - Frontend uses only the injected MetaMask connector on Sepolia. The Kakao Maps SDK loads in `layout.tsx` only when `NEXT_PUBLIC_KAKAO_KEY` is set.
 - Haversine is duplicated in `backend/src/utils/haversine.ts` (authoritative) and `frontend/src/utils/haversine.ts` (UI distance display only).
 - Photo upload: check-in resizes the photo in the browser (long edge 1280px, JPEG 0.8), sends it to backend `POST /upload` (multer, jpeg/png/webp checked by magic bytes, 5MB → 413, own rate limit of 5 per 10 min per IP), which pins it to public IPFS via the `pinata` SDK (`PINATA_JWT`, `PINATA_GATEWAY`) and returns `{cid}`. Only the bare CID goes on-chain. Order is upload → `/verify-visit` → `recordVisit`, because the signature expires in 5 minutes. `frontend/src/utils/ipfs.ts` `getPhotoUrl` builds `https://{NEXT_PUBLIC_PINATA_GATEWAY}/ipfs/{cid}` and returns null for old `ipfs://placeholder` values. Tests inject `uploadToIpfs` via `createApp(config, deps)` (see `backend/test/upload.test.ts`).

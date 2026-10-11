@@ -22,7 +22,7 @@ export interface VisitLogItem {
 const INITIAL_CHUNK_SIZE = 5000n;
 const MIN_CHUNK_SIZE = 10n;
 const LOGS_ERROR = "기록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
-const START_BLOCK_MISSING_ERROR = "시작 블록이 설정되지 않았어요. NEXT_PUBLIC_DEPLOY_BLOCK을 넣어 주세요.";
+const START_BLOCK_MISSING_ERROR = "시작 블록이 설정되지 않았어요. shared/TravelLog.json의 deployBlock을 확인해 주세요.";
 
 const VISIT_RECORDED_EVENT = parseAbiItem(
   "event VisitRecorded(address indexed user, uint256 indexed locationId, string photoIPFS, string memo, uint64 timestamp)"
@@ -51,13 +51,6 @@ function getOrCreateCache(key: string): LogCache {
     logCacheMap.set(key, cache);
   }
   return cache;
-}
-
-// 피드 시작 블록: NEXT_PUBLIC_DEPLOY_BLOCK -> config/contract.ts의 DEPLOYMENT_BLOCK. 둘 다 없으면 null
-function resolveStartBlock(): bigint | null {
-  const envBlockRaw = process.env.NEXT_PUBLIC_DEPLOY_BLOCK?.trim();
-  if (envBlockRaw && /^\d+$/.test(envBlockRaw)) return BigInt(envBlockRaw);
-  return DEPLOYMENT_BLOCK;
 }
 
 function newestFirst(items: VisitLogItem[]): VisitLogItem[] {
@@ -97,7 +90,7 @@ export function useVisitLogs({
     try {
       const latestBlock = await publicClient.getBlockNumber();
       // 이미 조회한 구간은 건너뛰고 마지막 조회 블록 + 1부터 최신 블록까지만 조회
-      const startBlock = cache.lastScannedBlock !== null ? cache.lastScannedBlock + 1n : resolveStartBlock();
+      const startBlock = cache.lastScannedBlock !== null ? cache.lastScannedBlock + 1n : DEPLOYMENT_BLOCK;
       if (startBlock === null) throw new Error(START_BLOCK_MISSING_ERROR);
       let cursorBlock = startBlock;
       let currentChunkSize = rememberedChunkSize;
