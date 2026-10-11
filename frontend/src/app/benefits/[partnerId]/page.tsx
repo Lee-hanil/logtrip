@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { useAccount, useConnect, useSignMessage } from "wagmi";
+import { useAccount, useSignMessage } from "wagmi";
 import {
   type BenefitApproved,
   type BenefitChallenge,
@@ -19,6 +19,7 @@ import { useMyVisits } from "@/hooks/useMyVisits";
 import { getRegionColor } from "@/theme/regions";
 import { BACKEND_URL, fetchPartners } from "@/utils/benefits";
 import { PageContainer } from "@/components/shell/PageContainer";
+import { ConnectWalletButton } from "@/components/shell/ConnectWalletButton";
 
 const REJECT_TITLES: Record<BenefitRejectReason, string> = {
   NOT_VISITED: "방문 기록 없음",
@@ -74,7 +75,6 @@ export default function BenefitDetailPage() {
   const partnerId = String(params?.partnerId ?? "");
 
   const { address, isConnected } = useAccount();
-  const { connectors, connect, isPending: isConnecting } = useConnect();
   const { signMessageAsync } = useSignMessage();
 
   const [partner, setPartner] = useState<Partner | null>(null);
@@ -295,14 +295,7 @@ export default function BenefitDetailPage() {
                 {clientError && <p role="alert" className="text-sm text-danger">{clientError}</p>}
 
                 {!isConnected ? (
-                  <button
-                    type="button"
-                    onClick={() => connect({ connector: connectors[0] })}
-                    disabled={isConnecting || connectors.length === 0}
-                    className="w-full py-4 rounded-btn bg-ink text-white text-base font-extrabold disabled:opacity-50"
-                  >
-                    {isConnecting ? "연결 중" : "지갑 연결"}
-                  </button>
+                  <ConnectWalletButton variant="full" />
                 ) : (
                   rejected?.reason !== "DAILY_LIMIT" && (
                     <button

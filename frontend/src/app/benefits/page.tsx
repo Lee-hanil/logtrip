@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useConnect } from "wagmi";
 import { type Partner } from "@/types";
 import { LocationsStatus } from "@/components/LocationsStatus";
 import { RegionTag } from "@/components/RegionTag";
 import { PageContainer } from "@/components/shell/PageContainer";
+import { ConnectWalletButton } from "@/components/shell/ConnectWalletButton";
 import { useMyVisits, type MyVisitsStatus } from "@/hooks/useMyVisits";
 import { useLocations } from "@/hooks/useLocations";
 import { useRegions } from "@/hooks/useRegions";
@@ -84,7 +84,6 @@ function CouponTicket({
 }
 
 export default function BenefitsPage() {
-  const { connectors, connect, isPending: isConnecting } = useConnect();
 
   const [partners, setPartners] = useState<Partner[] | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -239,14 +238,7 @@ export default function BenefitsPage() {
         {my.status === "disconnected" && (
           <div className="rounded-card bg-card border border-line p-4 flex items-center justify-between gap-3">
             <p className="text-sm text-ink">지갑을 연결하면 받을 수 있는 혜택이 보여요.</p>
-            <button
-              type="button"
-              onClick={() => connect({ connector: connectors[0] })}
-              disabled={isConnecting || connectors.length === 0}
-              className="shrink-0 h-10 px-4 rounded-btn bg-ink text-white text-sm font-extrabold disabled:opacity-50"
-            >
-              {isConnecting ? "연결 중" : "지갑 연결"}
-            </button>
+            <ConnectWalletButton variant="compact" />
           </div>
         )}
 

@@ -20,6 +20,8 @@ else {
 const sharedJsonPath = path.resolve(__dirname, "../../shared/TravelLog.json");
 let defaultContractAddress = "0x5cc7312f0a38422A93240D35f31b200066b92771";
 let defaultChainId = 11155111;
+// 배포 때 컨트랙트에 넣은 signer 주소 (시작 점검에서 SIGNER_PRIVATE_KEY와 비교)
+export let sharedSignerAddress = null;
 if (fs.existsSync(sharedJsonPath)) {
     try {
         const sharedData = JSON.parse(fs.readFileSync(sharedJsonPath, "utf-8"));
@@ -28,6 +30,9 @@ if (fs.existsSync(sharedJsonPath)) {
         }
         if (sharedData.chainId) {
             defaultChainId = Number(sharedData.chainId);
+        }
+        if (typeof sharedData.signer === "string") {
+            sharedSignerAddress = sharedData.signer;
         }
     }
     catch (err) {

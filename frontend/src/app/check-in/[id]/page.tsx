@@ -5,7 +5,6 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
   useAccount,
-  useConnect,
   useSwitchChain,
   useReadContract,
   useWriteContract,
@@ -28,6 +27,7 @@ import { useLocations } from "@/hooks/useLocations";
 import { RegionTag } from "@/components/RegionTag";
 import { MAX_PHOTO_BYTES, isAcceptedPhotoType, resizePhotoToJpeg } from "@/utils/image";
 import { PageContainer } from "@/components/shell/PageContainer";
+import { ConnectWalletButton } from "@/components/shell/ConnectWalletButton";
 
 // 도장 찍기 진행 단계: 사진 업로드 -> 서명 받기 -> 지갑 승인 -> 블록 확정
 type StampStep = "idle" | "uploading" | "signing" | "wallet";
@@ -94,7 +94,8 @@ function parseTransactionError(error: unknown, currentChainId?: number): string 
     return "서명한 지갑 주소와 현재 지갑 주소가 달라요. 같은 지갑으로 다시 시도하세요.";
   }
 
-  return `트랜잭션을 처리하지 못했어요. 네트워크 상태를 확인하고 다시 눌러 주세요. (${rawMessage})`;
+  // 영어 원문은 화면에 붙이지 않음 (호출한 쪽에서 콘솔에만 남김)
+  return "트랜잭션을 처리하지 못했어요. 네트워크 상태를 확인하고 다시 눌러 주세요.";
 }
 
 export default function CheckInPage() {
@@ -102,7 +103,6 @@ export default function CheckInPage() {
   const locationId = Number(params?.id || 1);
 
   const { address, isConnected, chainId } = useAccount();
-  const { connectors, connect, isPending: isConnecting } = useConnect();
   const { switchChain, isPending: isSwitching } = useSwitchChain();
 
   const isWrongNetwork = isConnected && chainId !== SEPOLIA_CHAIN_ID;
@@ -261,6 +261,11 @@ export default function CheckInPage() {
       refetchVisited();
     }
   }, [isTxConfirmed, refetchVisited]);
+
+  // 블록 확정 단계 실패 원문은 콘솔에만 남김
+  useEffect(() => {
+    if (receiptError) console.error("[check-in] 트랜잭션 확정 실패:", receiptError);
+  }, [receiptError]);
 
   const distanceMeters =
     userCoords && location
@@ -436,6 +441,7 @@ export default function CheckInPage() {
           ],
         });
       } catch (err) {
+        console.error("[check-in] recordVisit 실패:", err);
         throw new FlowFailure("general", parseTransactionError(err, chainId));
       }
     } catch (err) {
@@ -547,14 +553,7 @@ export default function CheckInPage() {
         {!isConnected ? (
           <div className="rounded-card bg-card border border-line p-4 flex items-center justify-between gap-3">
             <p className="text-sm text-ink">도장을 찍으려면 지갑을 연결해 주세요.</p>
-            <button
-              type="button"
-              onClick={() => connect({ connector: connectors[0] })}
-              disabled={isConnecting || connectors.length === 0}
-              className="shrink-0 h-10 px-4 rounded-btn bg-ink text-white text-sm font-extrabold disabled:opacity-50"
-            >
-              {isConnecting ? "연결 중" : "지갑 연결"}
-            </button>
+            <ConnectWalletButton variant="compact" />
           </div>
         ) : isWrongNetwork ? (
           <div className="rounded-card bg-lemon border border-ink p-4 flex items-center justify-between gap-3">

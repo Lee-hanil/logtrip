@@ -70,7 +70,7 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
         if (!origin || allowedOrigins.includes(origin)) {
           callback(null, true);
         } else {
-          callback(new Error(`CORS blocked for origin: ${origin}`));
+          callback(new Error(`CORS: ${origin}은 허용된 주소가 아니에요. 백엔드 CORS_ORIGIN에 이 주소를 넣으세요.`));
         }
       },
       credentials: true,
@@ -83,7 +83,7 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
     limit: 60,
     standardHeaders: "draft-7",
     legacyHeaders: false,
-    message: { error: "요청 횟수 제한을 초과했습니다. 잠시 후 다시 시도해 주세요." },
+    message: { error: "요청이 너무 많아요. 1분 뒤 다시 시도하세요." },
   });
   app.use(limiter);
 
@@ -112,18 +112,18 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
 
       // 주소 검증
       if (!userAddress || !isAddress(userAddress)) {
-        return res.status(400).json({ error: "유효한 이더리움 지갑 주소(userAddress)가 필요합니다." });
+        return res.status(400).json({ error: "지갑 주소가 올바르지 않아요. 지갑을 다시 연결하고 시도하세요." });
       }
 
       // 좌표 검증
       if (typeof lat !== "number" || typeof lng !== "number" || isNaN(lat) || isNaN(lng)) {
-        return res.status(400).json({ error: "유효한 GPS 좌표(lat, lng)가 필요합니다." });
+        return res.status(400).json({ error: "위치 좌표가 올바르지 않아요. 내 위치를 다시 찾은 뒤 시도하세요." });
       }
 
       // 장소 존재 여부 검증
       const targetLocation = locations.find((loc) => loc.id === Number(locationId));
       if (!targetLocation) {
-        return res.status(404).json({ error: `해당 locationId(${locationId})를 찾을 수 없습니다.` });
+        return res.status(404).json({ error: "지금은 없는 명소예요. 지도에서 명소를 다시 고르세요." });
       }
 
       // Haversine 거리 계산
@@ -132,7 +132,7 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
       // 명소별 허용 반경 검증: 반경 밖이면 403 Forbidden
       if (distanceMeters > targetLocation.radiusMeter) {
         return res.status(403).json({
-          error: `위치 인증 실패: 허용 반경(${targetLocation.radiusMeter}m)을 벗어났습니다.`,
+          error: `명소에서 ${targetLocation.radiusMeter}m 넘게 떨어져 있어요. 더 가까이 가서 다시 시도하세요.`,
           distanceMeters: Math.round(distanceMeters),
           allowedRadiusMeter: targetLocation.radiusMeter,
         });
@@ -140,7 +140,7 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
 
       // 서명자 개인키 검증
       if (!activeConfig.signerPrivateKey) {
-        return res.status(500).json({ error: "서버에 서명용 개인키(SIGNER_PRIVATE_KEY)가 설정되지 않았습니다." });
+        return res.status(500).json({ error: "서버에 SIGNER_PRIVATE_KEY가 설정되지 않았어요. 백엔드 환경변수를 확인하세요." });
       }
 
       // 5분 유효기간(deadline) 및 128비트 유니크 nonce 생성
@@ -166,7 +166,7 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
       });
     } catch (err: any) {
       console.error("[verify-visit error]:", err);
-      return res.status(500).json({ error: "서명 발급 중 서버 내부 오류가 발생했습니다." });
+      return res.status(500).json({ error: "서버에서 서명을 만들지 못했어요. 잠시 후 다시 시도하세요." });
     }
   });
 
@@ -194,11 +194,11 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
     const partnerId = String(req.query.partnerId ?? "");
 
     if (!isAddress(address)) {
-      return res.status(400).json({ error: "유효한 지갑 주소(address)가 필요합니다." });
+      return res.status(400).json({ error: "지갑 주소가 올바르지 않아요. 지갑을 다시 연결하고 시도하세요." });
     }
     const partner = partners.find((p) => p.id === partnerId);
     if (!partner) {
-      return res.status(404).json({ error: `해당 partnerId(${partnerId})를 찾을 수 없습니다.` });
+      return res.status(404).json({ error: "지금은 없는 제휴 업체예요. 혜택 목록에서 다시 고르세요." });
     }
 
     const challenge = benefitStore.issueChallenge(partner, address, now());
@@ -216,14 +216,14 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
       const { address, partnerId, signature } = req.body ?? {};
 
       if (!address || !isAddress(address)) {
-        return res.status(400).json({ error: "유효한 지갑 주소(address)가 필요합니다." });
+        return res.status(400).json({ error: "지갑 주소가 올바르지 않아요. 지갑을 다시 연결하고 시도하세요." });
       }
       if (!signature || !isHex(signature)) {
-        return res.status(400).json({ error: "지갑 서명(signature)이 필요합니다." });
+        return res.status(400).json({ error: "지갑 서명이 빠졌어요. '혜택 받기'를 다시 눌러 서명하세요." });
       }
       const partner = partners.find((p) => p.id === partnerId);
       if (!partner) {
-        return res.status(404).json({ error: `해당 partnerId(${partnerId})를 찾을 수 없습니다.` });
+        return res.status(404).json({ error: "지금은 없는 제휴 업체예요. 혜택 목록에서 다시 고르세요." });
       }
 
       const challenge = benefitStore.getChallenge(address, partner.id);
@@ -326,7 +326,7 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
 
       const file = req.file;
       if (!file) {
-        return res.status(400).json({ error: "사진(photo) 파일이 필요해요." });
+        return res.status(400).json({ error: "사진이 빠졌어요. 사진을 골라 다시 올리세요." });
       }
 
       // 선언된 MIME과 실제 파일 내용이 모두 허용 형식이고 서로 일치해야 함
@@ -368,7 +368,7 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
     if (err.message && err.message.includes("CORS")) {
       return res.status(403).json({ error: err.message });
     }
-    return res.status(500).json({ error: "Internal Server Error" });
+    return res.status(500).json({ error: "서버에서 요청을 처리하지 못했어요. 잠시 후 다시 시도하세요." });
   });
 
   return app;

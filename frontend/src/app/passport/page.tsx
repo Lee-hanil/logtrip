@@ -3,7 +3,6 @@
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
-import { useConnect } from "wagmi";
 import { type Visit } from "@/types";
 import { BottomSheet } from "@/components/BottomSheet";
 import { LocationsStatus } from "@/components/LocationsStatus";
@@ -11,6 +10,7 @@ import { MasterBadge, NationwideBadge } from "@/components/MasterBadge";
 import { RegionTag } from "@/components/RegionTag";
 import { EmptyStampSlot, StampSticker } from "@/components/StampSticker";
 import { PageContainer } from "@/components/shell/PageContainer";
+import { ConnectWalletButton } from "@/components/shell/ConnectWalletButton";
 import { useMyVisits, type SpotStamp } from "@/hooks/useMyVisits";
 import { useRegions } from "@/hooks/useRegions";
 import { getRegionColor } from "@/theme/regions";
@@ -135,7 +135,6 @@ function VisitHistory({ stamp, address }: { stamp: SpotStamp; address: `0x${stri
 }
 
 export default function PassportPage() {
-  const { connectors, connect, isPending: isConnecting } = useConnect();
   const my = useMyVisits();
   const { regions } = useRegions();
 
@@ -176,14 +175,7 @@ export default function PassportPage() {
       return (
         <div className="rounded-card bg-card border border-line p-8 text-center space-y-4">
           <p className="text-base font-extrabold text-ink">지갑을 연결하면 모은 도장이 보여요</p>
-          <button
-            type="button"
-            onClick={() => connect({ connector: connectors[0] })}
-            disabled={isConnecting || connectors.length === 0}
-            className="h-12 px-6 rounded-btn bg-ink text-white text-sm font-extrabold disabled:opacity-50"
-          >
-            {isConnecting ? "연결 중" : "지갑 연결"}
-          </button>
+          <ConnectWalletButton variant="large" />
         </div>
       );
     }
