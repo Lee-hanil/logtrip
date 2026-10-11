@@ -23,6 +23,9 @@ describe("Backend + Smart Contract Integration Test", async () => {
     ]);
     const chainId = BigInt(publicClient.chain.id);
 
+    // v2: 명소를 지역에 등록해야 기록 가능 (경포해변 id 1 -> 테스트 지역 1)
+    await travelLog.write.registerLocations([[1n], [1]]);
+
     // 2. 백엔드 Express 앱 생성 및 로컬 HTTP 서버 실행
     const app = createApp({
       signerPrivateKey: TEST_SIGNER_KEY,
@@ -78,10 +81,12 @@ describe("Backend + Smart Contract Integration Test", async () => {
       const photoIPFS = "ipfs://QmGyeongpoPhoto123";
       const memo = "백엔드 GPS 인증 완료 후 방문 기록!";
 
+      // shared는 서명 대상이 아니므로 백엔드 signer.ts 변경 없이 그대로 통과해야 함
       const txHash = await user1Contract.write.recordVisit([
         locationId,
         photoIPFS,
         memo,
+        true,
         BigInt(verifyData.nonce),
         BigInt(verifyData.deadline),
         verifyData.signature,
@@ -108,9 +113,10 @@ describe("Backend + Smart Contract Integration Test", async () => {
         user1.account.address,
         0n,
       ]);
-      assert.equal(visit.locationId, locationId);
+      assert.equal(visit.locationId, Number(locationId));
       assert.equal(visit.photoIPFS, photoIPFS);
       assert.equal(visit.memo, memo);
+      assert.equal(visit.shared, true);
 
       // 7. 반경 100m 밖(서울역 좌표) 요청 시 403 Forbidden 검증
       const outOfRangeRes = await fetch(`${baseUrl}/verify-visit`, {
