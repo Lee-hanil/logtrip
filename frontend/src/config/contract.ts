@@ -8,7 +8,7 @@ export const TRAVEL_LOG_ADDRESS = (
 
 export const TRAVEL_LOG_ABI = travelLogMetadata.abi;
 
-// Sepolia에 배포된 트랜잭션의 블록 번호 (이벤트 필터링 fromBlock용)
-export const DEPLOYMENT_BLOCK = 11825509n;
+// Sepolia에 배포된 트랜잭션의 블록 번호 (이벤트 필터링 fromBlock용). 새로 배포하면 함께 바꿔야 함
+export const DEPLOYMENT_BLOCK: bigint | null = 11825509n;
 
 export const SEPOLIA_CHAIN_ID = 11155111;

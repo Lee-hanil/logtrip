@@ -10,6 +10,11 @@ import { createVisitSignature, generateNonce } from "./services/signer.js";
 import { createHasVisitedReader } from "./services/chain.js";
 import { CODE_TTL_MS, createBenefitStore, generateBenefitCode } from "./services/benefits.js";
 import { ALLOWED_PHOTO_MIMES, MAX_PHOTO_BYTES, createPinataUploader, detectPhotoMime, } from "./services/ipfs.js";
+// rate limit 창 길이를 안내 문구용으로 (예: 600000 -> "10분")
+function formatWindow(ms) {
+    const minutes = Math.ceil(ms / 60_000);
+    return ms >= 60_000 ? `${minutes}분` : `${Math.ceil(ms / 1000)}초`;
+}
 export function createApp(customConfig, deps = {}) {
     const activeConfig = { ...config, ...customConfig };
     const now = deps.now ?? (() => Date.now());
@@ -223,7 +228,9 @@ export function createApp(customConfig, deps = {}) {
         limit: activeConfig.uploadRateLimit.limit,
         standardHeaders: "draft-7",
         legacyHeaders: false,
-        message: { error: "사진 업로드 횟수 제한을 넘었어요. 10분 뒤 다시 시도하세요." },
+        message: {
+            error: `사진 업로드 횟수 제한을 넘었어요. ${formatWindow(activeConfig.uploadRateLimit.windowMs)} 뒤 다시 시도하세요.`,
+        },
     });
     const photoUpload = multer({
         storage: multer.memoryStorage(),

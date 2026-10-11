@@ -43,6 +43,12 @@ if (fs.existsSync(sharedJsonPath)) {
   }
 }
 
+// 양의 정수 환경변수만 쓰고, 비었거나 잘못된 값이면 기본값
+function positiveIntEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
 export const config = {
   port: Number(process.env.PORT) || 4000,
   corsOrigin: process.env.CORS_ORIGIN || "http://localhost:3000",
@@ -54,6 +60,9 @@ export const config = {
   // 사진 업로드용 Pinata 설정 (게이트웨이는 https:// 없이 도메인만)
   pinataJwt: process.env.PINATA_JWT || "",
   pinataGateway: process.env.PINATA_GATEWAY || "",
-  // POST /upload 전용 rate limit: IP당 10분에 5회
-  uploadRateLimit: { windowMs: 10 * 60 * 1000, limit: 5 },
+  // POST /upload 전용 rate limit: 기본 IP당 10분에 5회 (UPLOAD_RATE_LIMIT_WINDOW_MS, UPLOAD_RATE_LIMIT_MAX로 조절)
+  uploadRateLimit: {
+    windowMs: positiveIntEnv("UPLOAD_RATE_LIMIT_WINDOW_MS", 10 * 60 * 1000),
+    limit: positiveIntEnv("UPLOAD_RATE_LIMIT_MAX", 5),
+  },
 };

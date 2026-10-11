@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-LogTrip: GPS-verified, on-chain travel log (Sepolia) with a passport/stamp UI and a feed visible only to verified visitors. Three independent npm packages (`contracts/`, `backend/`, `frontend/`) with no root workspace; run `npm install` and commands inside each directory. Most docs, comments, and UI strings are in Korean.
+LogTrip: GPS-verified, on-chain travel log (Sepolia) with a passport/stamp UI and a feed that anyone can view, where posts can only be left through check-ins that passed GPS verification. Three independent npm packages (`contracts/`, `backend/`, `frontend/`) with no root workspace; run `npm install` and commands inside each directory. Most docs, comments, and UI strings are in Korean.
 
 ## Project rules (from `.agent/rules/logtrip.md`)
 

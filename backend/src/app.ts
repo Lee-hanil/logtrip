@@ -24,6 +24,12 @@ import {
   type UploadToIpfsFn,
 } from "./services/ipfs.js";
 
+// rate limit 창 길이를 안내 문구용으로 (예: 600000 -> "10분")
+function formatWindow(ms: number): string {
+  const minutes = Math.ceil(ms / 60_000);
+  return ms >= 60_000 ? `${minutes}분` : `${Math.ceil(ms / 1000)}초`;
+}
+
 export interface AppDeps {
   // 테스트에서 RPC 대신 주입하는 hasVisited 조회 함수
   hasVisited?: HasVisitedFn;
@@ -302,7 +308,9 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
     limit: activeConfig.uploadRateLimit.limit,
     standardHeaders: "draft-7",
     legacyHeaders: false,
-    message: { error: "사진 업로드 횟수 제한을 넘었어요. 10분 뒤 다시 시도하세요." },
+    message: {
+      error: `사진 업로드 횟수 제한을 넘었어요. ${formatWindow(activeConfig.uploadRateLimit.windowMs)} 뒤 다시 시도하세요.`,
+    },
   });
 
   const photoUpload = multer({

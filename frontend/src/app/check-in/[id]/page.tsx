@@ -40,6 +40,9 @@ const PROGRESS_STEPS = [
   { key: "confirming", short: "확정", status: "블록에 기록되는 중이에요" },
 ] as const;
 
+// 블록 확정이 이 시간을 넘기면 늦어진다는 안내를 보여줌 (오류로 처리하지 않음)
+const CONFIRM_SLOW_MS = 45_000;
+
 type FlowErrorKind = "photo-format" | "photo-size" | "photo-upload" | "general";
 
 interface FlowError {
@@ -151,10 +154,22 @@ export default function CheckInPage() {
     isLoading: isWaitingBlockConfirmation,
     isSuccess: isTxConfirmed,
     error: receiptError,
+    refetch: refetchReceipt,
   } = useWaitForTransactionReceipt({
     hash: txHash,
     chainId: SEPOLIA_CHAIN_ID,
+    // 기본 180초 타임아웃을 끄고 확정될 때까지 계속 확인 (늦어지면 아래 안내만 보여줌)
+    timeout: 0,
   });
+
+  // 해시를 받은 뒤 45초가 지나도 확정되지 않으면 "늦어지고 있어요" 안내
+  const [isConfirmSlow, setIsConfirmSlow] = useState(false);
+  useEffect(() => {
+    setIsConfirmSlow(false);
+    if (!txHash) return;
+    const timer = window.setTimeout(() => setIsConfirmSlow(true), CONFIRM_SLOW_MS);
+    return () => window.clearTimeout(timer);
+  }, [txHash]);
 
   // 초기 위치: 데모 모드면 ?mockLat=&mockLng= 또는 저장된 데모 위치를 이어받고, 아니면 실제 GPS만 사용
   useEffect(() => {
@@ -717,6 +732,34 @@ export default function CheckInPage() {
           </ol>
 
           {currentStep && <p className="text-center text-sm font-semibold text-ink">{currentStep.status}</p>}
+
+          {/* 해시를 받으면 바로 링크를 보여주고, 확정이 늦어지면 다시 확인할 수 있게 함 */}
+          {txHash && !isTxConfirmed && !receiptError && (
+            <div className="space-y-2.5 text-center">
+              {isConfirmSlow && (
+                <p className="text-sm text-ink">블록 확정이 늦어지고 있어요. 링크에서 상태를 확인할 수 있어요.</p>
+              )}
+              <div className="flex items-center justify-center gap-3">
+                <a
+                  href={`https://sepolia.etherscan.io/tx/${txHash}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-semibold text-muted underline underline-offset-4"
+                >
+                  Etherscan에서 보기
+                </a>
+                {isConfirmSlow && (
+                  <button
+                    type="button"
+                    onClick={() => void refetchReceipt()}
+                    className="h-9 px-4 rounded-btn border border-line text-sm font-semibold text-ink"
+                  >
+                    상태 다시 확인
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {displayedError && !isBusy && (
             <div role="alert" className="rounded-btn bg-bg p-3.5 space-y-2.5">
