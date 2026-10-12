@@ -1,5 +1,7 @@
 # LogTrip v2 — GPS 인증 기반 온체인 여행 여권
 
+> 이 문서는 v2(git 태그 `v2.0`) 기준입니다. v3 설계는 [docs/v3-design.md](docs/v3-design.md)를 보세요.
+
 명소에 실제로 가서 GPS 인증을 통과해야 도장을 받는 여행 여권입니다. 도장은 Ethereum Sepolia의 `TravelLog` 컨트랙트에 지갑별로 기록되고, 지역 마스터 판정도 컨트랙트가 합니다.
 
 - 개발 기간: 2026.9.25 ~ 10.18

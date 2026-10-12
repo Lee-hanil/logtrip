@@ -1,5 +1,7 @@
 # LogTrip Contracts (Hardhat 3 + Viem)
 
+> 이 문서는 v2(`TravelLog`, Ethereum Sepolia, git 태그 `v2.0`) 기준입니다. v3 컨트랙트는 [docs/v3-design.md](../docs/v3-design.md) 8장을 보세요.
+
 Ethereum Sepolia 테스트넷 기반 온체인 여행 기록 스마트 컨트랙트 `TravelLog.sol` 프로젝트입니다.
 
 ---
