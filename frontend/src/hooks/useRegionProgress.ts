@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { useAccount, useReadContracts } from "wagmi";
 import { TRAVEL_LOG_ADDRESS, TRAVEL_LOG_ABI } from "@/config/contract";
-import { useRegions } from "@/hooks/useRegions";
+import { useLegacyRegions } from "@/hooks/useLegacyRegions";
 
 export interface OnchainRegionProgress {
   regionId: number;
@@ -19,11 +19,11 @@ const EMPTY: OnchainRegionProgress[] = [];
 
 /**
  * 지역 진행도와 마스터 여부의 유일한 출처: 컨트랙트의 getRegionProgress, isRegionMaster.
- * 지역 목록과 regionId는 GET /regions를 따르고, 프론트에서 대신 계산하지 않습니다.
+ * 지역 목록과 regionId는 GET /v2/regions를 따르고, 프론트에서 대신 계산하지 않습니다.
  */
 export function useRegionProgress() {
   const { address, isConnected } = useAccount();
-  const { regions, isError: regionsError, retry: retryRegions } = useRegions();
+  const { regions, isError: regionsError, retry: retryRegions } = useLegacyRegions();
 
   const contracts = useMemo(() => {
     if (!address) return [];

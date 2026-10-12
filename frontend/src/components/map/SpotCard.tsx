@@ -1,8 +1,9 @@
 "use client";
 
 import { Check } from "lucide-react";
-import { type LocationItem } from "@/types";
+import { type PlaceItem } from "@/types";
 import { RegionTag } from "@/components/RegionTag";
+import { FestivalBadge } from "@/components/map/FestivalBadge";
 import { getRegionColor } from "@/theme/regions";
 
 // 350m, 1.2km, 34km
@@ -13,13 +14,15 @@ export function formatDistance(meters: number): string {
 }
 
 export interface SpotView {
-  loc: LocationItem;
+  loc: PlaceItem;
   visited: boolean;
   distance: number | null; // m, 내 위치가 없으면 null
 }
 
-function VisitState({ visited, isConnected }: { visited: boolean; isConnected: boolean }) {
-  if (!isConnected) return null;
+// v2 체크인과 연결된 장소만 방문 여부를 보여줌 (나머지는 v2 도장이 없음)
+function VisitState({ spot, isConnected }: { spot: SpotView; isConnected: boolean }) {
+  if (!isConnected || spot.loc.legacyLocationId === null) return null;
+  const { visited } = spot;
   return visited ? (
     <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink">
       <Check className="w-3.5 h-3.5" strokeWidth={3} aria-hidden="true" />
@@ -42,7 +45,7 @@ export function SpotCard({
   isConnected: boolean;
   onOpen: () => void;
 }) {
-  const color = getRegionColor(spot.loc.region);
+  const color = getRegionColor(spot.loc.regionName);
   return (
     <button
       type="button"
@@ -55,11 +58,14 @@ export function SpotCard({
       }}
     >
       <div className="space-y-1.5">
-        <RegionTag region={spot.loc.region} />
+        <span className="flex items-center gap-1.5">
+          <RegionTag region={spot.loc.regionName} />
+          {spot.loc.festival && <FestivalBadge festival={spot.loc.festival} />}
+        </span>
         <p className="text-lg font-extrabold text-ink leading-snug line-clamp-2">{spot.loc.name}</p>
       </div>
       <div className="flex items-center justify-between gap-2">
-        <VisitState visited={spot.visited} isConnected={isConnected} />
+        <VisitState spot={spot} isConnected={isConnected} />
         {spot.distance !== null && (
           <span className="text-xs text-muted tabular-nums ml-auto">{formatDistance(spot.distance)}</span>
         )}
@@ -80,7 +86,7 @@ export function SpotRow({
   isConnected: boolean;
   onOpen: () => void;
 }) {
-  const color = getRegionColor(spot.loc.region);
+  const color = getRegionColor(spot.loc.regionName);
   return (
     <button
       type="button"
@@ -94,8 +100,11 @@ export function SpotRow({
         aria-hidden="true"
       />
       <span className="flex-1 min-w-0 space-y-0.5">
-        <span className="block text-base font-extrabold text-ink truncate">{spot.loc.name}</span>
-        <VisitState visited={spot.visited} isConnected={isConnected} />
+        <span className="flex items-center gap-1.5 min-w-0">
+          <span className="text-base font-extrabold text-ink truncate">{spot.loc.name}</span>
+          {spot.loc.festival && <FestivalBadge festival={spot.loc.festival} />}
+        </span>
+        <VisitState spot={spot} isConnected={isConnected} />
       </span>
       {spot.distance !== null && (
         <span className="shrink-0 text-xs text-muted tabular-nums">{formatDistance(spot.distance)}</span>

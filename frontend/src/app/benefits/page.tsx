@@ -9,7 +9,7 @@ import { PageContainer } from "@/components/shell/PageContainer";
 import { ConnectWalletButton } from "@/components/shell/ConnectWalletButton";
 import { useMyVisits, type MyVisitsStatus } from "@/hooks/useMyVisits";
 import { useLocations } from "@/hooks/useLocations";
-import { useRegions } from "@/hooks/useRegions";
+import { useLegacyRegions } from "@/hooks/useLegacyRegions";
 import { getRegionColor } from "@/theme/regions";
 import { fetchPartners } from "@/utils/benefits";
 import { getRegionOrder } from "@/utils/regions";
@@ -97,7 +97,7 @@ export default function BenefitsPage() {
     isRetrying: retryingLocations,
     retry: retryLocations,
   } = useLocations();
-  const { regions } = useRegions();
+  const { regions } = useLegacyRegions();
   const my = useMyVisits();
 
   const loadPartners = () => {

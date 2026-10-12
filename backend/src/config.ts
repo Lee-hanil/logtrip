@@ -85,6 +85,10 @@ export const config = {
   chainId,
   // 혜택 검증 시 hasVisited 조회용 Sepolia RPC
   rpcUrl: process.env.RPC_URL || "https://ethereum-sepolia-rpc.publicnode.com",
+  // PostgreSQL (logtrip_dev). 비어 있으면 장소 API가 503을 돌려줌
+  databaseUrl: process.env.DATABASE_URL || "",
+  // 한국관광공사 TourAPI 디코딩 키 (URLSearchParams가 인코딩함)
+  tourapiKey: process.env.TOURAPI_KEY || "",
   // 사진 업로드용 Pinata 설정 (게이트웨이는 https:// 없이 도메인만)
   pinataJwt: process.env.PINATA_JWT || "",
   pinataGateway: process.env.PINATA_GATEWAY || "",

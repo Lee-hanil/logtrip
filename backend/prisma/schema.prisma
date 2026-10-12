@@ -1,0 +1,301 @@
+// LogTrip v3 스키마 (docs/v3-design.md 9장)
+// 1단계에서 실제로 쓰는 테이블은 regions, places, sync_runs입니다.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  traveler
+  merchant
+  admin
+}
+
+enum PlaceType {
+  attraction
+  festival
+}
+
+// 발자국 상태: 사진 없으면 none, 유사도 애매하면 pending(운영자 검토)
+enum FootprintStatus {
+  none
+  pending
+  granted
+  rejected
+}
+
+// 원장 기록 종류. 잔액 = amount 합계 (hold는 음수로 바로 빠지고, refund가 되돌림)
+enum LedgerKind {
+  earn
+  hold
+  refund
+}
+
+enum MerchantStatus {
+  pending
+  approved
+  rejected
+}
+
+enum CouponTier {
+  LIGHT
+  MEAL
+  STAY
+  SPECIAL
+}
+
+enum CouponOpKind {
+  claim
+  exchange
+  redeem
+}
+
+// 설계 5장 "상태와 멱등성": reserved → sending → confirmed | failed
+enum CouponOpStatus {
+  reserved
+  sending
+  confirmed
+  failed
+}
+
+enum SyncStatus {
+  running
+  done
+  failed
+}
+
+model User {
+  id             Int      @id @default(autoincrement())
+  provider       String // kakao | google
+  providerUserId String   @map("provider_user_id")
+  nickname       String
+  role           Role     @default(traveler)
+  walletAddress  String?  @unique @map("wallet_address")
+  // 환경변수 마스터 키로 암호화한 개인키
+  encryptedKey   String?  @map("encrypted_key")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  stamps    Stamp[]
+  ledger    FootprintLedger[]
+  merchant  Merchant?
+  couponOps CouponOp[]
+  coupons   CouponEvent[]
+
+  @@unique([provider, providerUserId])
+  @@map("users")
+}
+
+// TourAPI 법정동 시·도 코드(lDongRegnCd) 기준
+model Region {
+  code      String  @id
+  name      String
+  shortName String  @map("short_name")
+  sortOrder Int     @map("sort_order")
+  centerLat Float   @map("center_lat")
+  centerLng Float   @map("center_lng")
+  level     Int
+
+  places    Place[]
+  merchants Merchant[]
+
+  @@map("regions")
+}
+
+model Place {
+  id                Int       @id @default(autoincrement())
+  tourapiId         String    @unique @map("tourapi_id")
+  contentTypeId     Int       @map("content_type_id")
+  type              PlaceType
+  name              String
+  address           String?
+  lat               Float
+  lng               Float
+  regionCode        String    @map("region_code")
+  region            Region    @relation(fields: [regionCode], references: [code])
+  sigunguCode       String?   @map("sigungu_code")
+  // 대표 이미지(사진 인증 기준 이미지로도 사용)
+  imageUrl          String?   @map("image_url")
+  thumbnailUrl      String?   @map("thumbnail_url")
+  imageCopyright    String?   @map("image_copyright")
+  radiusMeter       Int       @map("radius_meter")
+  eventStart        DateTime? @map("event_start") @db.Date
+  eventEnd          DateTime? @map("event_end") @db.Date
+  // 지역 마스터 기준 명소
+  isMasterSpot      Boolean   @default(false) @map("is_master_spot")
+  // v2 locations.json id. v2 체크인 연결용이며 7단계에서 제거
+  legacyLocationId  Int?      @unique @map("legacy_location_id")
+  tourapiModifiedAt String?   @map("tourapi_modified_at")
+  syncedAt          DateTime  @map("synced_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  stamps    Stamp[]
+  merchants Merchant[]
+
+  @@index([lat, lng])
+  @@index([regionCode, type])
+  @@index([type, eventEnd])
+  @@map("places")
+}
+
+model Stamp {
+  id              Int             @id @default(autoincrement())
+  userId          Int             @map("user_id")
+  user            User            @relation(fields: [userId], references: [id])
+  placeId         Int             @map("place_id")
+  place           Place           @relation(fields: [placeId], references: [id])
+  createdAt       DateTime        @default(now()) @map("created_at")
+  photoCid        String?         @map("photo_cid")
+  imageHash       String?         @map("image_hash")
+  // GPS 거리, 유사도 점수 등 인증 검사 결과
+  verification    Json?
+  footprintStatus FootprintStatus @default(none) @map("footprint_status")
+  memo            String
+  shared          Boolean         @default(false)
+
+  ledger FootprintLedger[]
+
+  @@index([userId, createdAt])
+  @@index([placeId, shared, createdAt])
+  @@index([imageHash])
+  @@map("stamps")
+}
+
+model FootprintLedger {
+  id         Int        @id @default(autoincrement())
+  userId     Int        @map("user_id")
+  user       User       @relation(fields: [userId], references: [id])
+  kind       LedgerKind
+  // 적립·환불은 양수, 예약(hold)은 음수
+  amount     Int
+  stampId    Int?       @map("stamp_id")
+  stamp      Stamp?     @relation(fields: [stampId], references: [id])
+  couponOpId Int?       @map("coupon_op_id")
+  couponOp   CouponOp?  @relation(fields: [couponOpId], references: [id])
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("footprint_ledger")
+}
+
+model Merchant {
+  id           Int            @id @default(autoincrement())
+  ownerId      Int            @unique @map("owner_id")
+  owner        User           @relation(fields: [ownerId], references: [id])
+  name         String
+  category     String
+  address      String?
+  regionCode   String?        @map("region_code")
+  region       Region?        @relation(fields: [regionCode], references: [code])
+  placeId      Int?           @map("place_id")
+  place        Place?         @relation(fields: [placeId], references: [id])
+  status       MerchantStatus @default(pending)
+  reviewedById Int?           @map("reviewed_by_id")
+  reviewedAt   DateTime?      @map("reviewed_at")
+  createdAt    DateTime       @default(now()) @map("created_at")
+
+  campaigns Campaign[]
+
+  @@map("merchants")
+}
+
+model Campaign {
+  id            Int        @id @default(autoincrement())
+  merchantId    Int        @map("merchant_id")
+  merchant      Merchant   @relation(fields: [merchantId], references: [id])
+  title         String
+  benefit       String
+  tier          CouponTier
+  // 필요 발자국은 플랫폼이 등급으로 정함
+  footprintCost Int        @map("footprint_cost")
+  // SPECIAL 조건(예: 특정 지역 마스터)
+  condition     Json?
+  totalSupply   Int        @map("total_supply")
+  // 받기 요청 시점에 예약하고 실패하면 되돌림
+  remaining     Int
+  startsAt      DateTime   @map("starts_at")
+  endsAt        DateTime   @map("ends_at")
+  tokenId       Decimal?   @unique @map("token_id") @db.Decimal(78, 0)
+  createdAt     DateTime   @default(now()) @map("created_at")
+
+  ops    CouponOp[]
+  events CouponEvent[]
+
+  @@map("campaigns")
+}
+
+model CouponOp {
+  id             Int            @id @default(autoincrement())
+  userId         Int            @map("user_id")
+  user           User           @relation(fields: [userId], references: [id])
+  kind           CouponOpKind
+  status         CouponOpStatus @default(reserved)
+  idempotencyKey String         @map("idempotency_key")
+  campaignId     Int            @map("campaign_id")
+  campaign       Campaign       @relation(fields: [campaignId], references: [id])
+  // 바꾸기: 원래 쿠폰의 캠페인
+  fromCampaignId Int?           @map("from_campaign_id")
+  attempts       Int            @default(0)
+  txHash         String?        @map("tx_hash")
+  lastError      String?        @map("last_error")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  ledger FootprintLedger[]
+  event  CouponEvent?
+
+  @@unique([userId, idempotencyKey])
+  @@index([status])
+  @@map("coupon_ops")
+}
+
+model CouponEvent {
+  id         Int          @id @default(autoincrement())
+  userId     Int          @map("user_id")
+  user       User         @relation(fields: [userId], references: [id])
+  campaignId Int          @map("campaign_id")
+  campaign   Campaign     @relation(fields: [campaignId], references: [id])
+  kind       CouponOpKind
+  couponOpId Int          @unique @map("coupon_op_id")
+  couponOp   CouponOp     @relation(fields: [couponOpId], references: [id])
+  txHash     String       @map("tx_hash")
+  createdAt  DateTime     @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("coupon_events")
+}
+
+model Anchor {
+  id         Int      @id @default(autoincrement())
+  date       DateTime @unique @db.Date
+  merkleRoot String   @map("merkle_root")
+  leafCount  Int      @map("leaf_count")
+  txHash     String?  @map("tx_hash")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("anchors")
+}
+
+// TourAPI 수집 이어하기. 같은 (kind, regionCode)의 running 기록이 있으면 nextPage부터 계속
+model SyncRun {
+  id         Int        @id @default(autoincrement())
+  kind       PlaceType
+  // null이면 전국
+  regionCode String?    @map("region_code")
+  nextPage   Int        @default(1) @map("next_page")
+  totalCount Int?       @map("total_count")
+  upserted   Int        @default(0)
+  status     SyncStatus @default(running)
+  lastError  String?    @map("last_error")
+  startedAt  DateTime   @default(now()) @map("started_at")
+  finishedAt DateTime?  @map("finished_at")
+
+  @@index([kind, regionCode, status])
+  @@map("sync_runs")
+}

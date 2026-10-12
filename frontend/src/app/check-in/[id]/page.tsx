@@ -26,7 +26,7 @@ import { PassportStamp } from "@/components/PassportStamp";
 import { LocationsStatus } from "@/components/LocationsStatus";
 import { formatDistance } from "@/components/map/SpotCard";
 import { useLocations } from "@/hooks/useLocations";
-import { useRegions } from "@/hooks/useRegions";
+import { useLegacyRegions } from "@/hooks/useLegacyRegions";
 import { RegionTag } from "@/components/RegionTag";
 import { MAX_PHOTO_BYTES, isAcceptedPhotoType, resizePhotoToJpeg } from "@/utils/image";
 import { PageContainer } from "@/components/shell/PageContainer";
@@ -163,7 +163,7 @@ export default function CheckInPage() {
 
   const { data: txHash, writeContractAsync, reset: resetWrite } = useWriteContract();
   const publicClient = usePublicClient({ chainId: SEPOLIA_CHAIN_ID });
-  const { regions } = useRegions();
+  const { regions } = useLegacyRegions();
 
   // 피드 공유 여부 (기본 켜짐). 서명 대상이 아니라 사용자가 고름
   const [shareToFeed, setShareToFeed] = useState(true);
@@ -181,7 +181,7 @@ export default function CheckInPage() {
     timeout: 0,
   });
 
-  // 이 트랜잭션으로 완성한 지역 (RegionCompleted 이벤트, regionId -> GET /regions 이름)
+  // 이 트랜잭션으로 완성한 지역 (RegionCompleted 이벤트, regionId -> GET /v2/regions 이름)
   const completedRegionNames = useMemo(() => {
     if (!receipt || !address) return [];
     try {

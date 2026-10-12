@@ -9,14 +9,69 @@ export interface LocationItem {
   region?: string;
 }
 
-// GET /regions 응답 (backend/data/regions.json + 온체인 regionId + 명소 수)
-export interface Region {
+// GET /v2/regions 응답 (backend/data/regions.json + 온체인 regionId + 명소 수). 7단계에서 제거
+export interface LegacyRegion {
   name: string;
   // 온체인 regionId (regions.json 순서 + 1, 백엔드가 계산)
   regionId: number;
   center: { lat: number; lng: number };
   level: number;
   locationCount: number;
+}
+
+// v3 장소 (GET /places, GET /places/:id)
+export type PlaceKind = "attraction" | "festival";
+
+export interface FestivalInfo {
+  start: string; // YYYY-MM-DD
+  end: string;
+  state: "ongoing" | "upcoming" | "ended";
+  // 예정이면 시작까지 남은 날 (D-n)
+  daysUntilStart: number;
+}
+
+export interface PlaceItem {
+  id: number;
+  name: string;
+  type: PlaceKind;
+  address: string | null;
+  lat: number;
+  lng: number;
+  regionCode: string;
+  // 시·도 짧은 이름 (서울, 전남광주 …). 지역색 키
+  regionName: string;
+  imageUrl: string | null;
+  thumbnailUrl: string | null;
+  radiusMeter: number;
+  festival: FestivalInfo | null;
+  // v2 체크인과 연결된 명소 id. 없으면 체크인 "준비 중"
+  legacyLocationId: number | null;
+}
+
+export interface PlacesResponse {
+  places: PlaceItem[];
+  total: number;
+  // 상한(300)에 걸려 일부만 왔는지
+  truncated: boolean;
+}
+
+export interface MapBbox {
+  swLat: number;
+  swLng: number;
+  neLat: number;
+  neLng: number;
+}
+
+// v3 시·도 (GET /regions). 코드는 TourAPI 법정동 시·도 코드
+export interface Region {
+  code: string;
+  name: string;
+  shortName: string;
+  center: { lat: number; lng: number };
+  level: number;
+  placeCount: number;
+  festivals: { ongoing: number; upcoming: number };
+  bounds: MapBbox | null;
 }
 
 // TravelLog v2 getVisits 튜플 (uint32 locationId는 viem에서 number)

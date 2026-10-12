@@ -37,8 +37,8 @@ describe("GPS Verification Backend API", () => {
     assert.equal(typeof gyeongpo.lng, "number");
   });
 
-  it("GET /regions - 지역 순서, 온체인 regionId, 명소 수, 지도 좌표를 반환해야 함", async () => {
-    const res = await request(app).get("/regions");
+  it("GET /v2/regions - 지역 순서, 온체인 regionId, 명소 수, 지도 좌표를 반환해야 함", async () => {
+    const res = await request(app).get("/v2/regions");
 
     assert.equal(res.status, 200);
     assert.deepEqual(

@@ -13,7 +13,7 @@ import { PageContainer } from "@/components/shell/PageContainer";
 import { ConnectWalletButton } from "@/components/shell/ConnectWalletButton";
 import { useMyVisits, type SpotStamp } from "@/hooks/useMyVisits";
 import { useRegionProgress } from "@/hooks/useRegionProgress";
-import { useRegions } from "@/hooks/useRegions";
+import { useLegacyRegions } from "@/hooks/useLegacyRegions";
 import { getRegionColor } from "@/theme/regions";
 import { getPhotoUrl } from "@/utils/ipfs";
 import { NATIONWIDE_TARGET, getRegionOrder } from "@/utils/regions";
@@ -145,7 +145,7 @@ function VisitHistory({ stamp, address }: { stamp: SpotStamp; address: `0x${stri
 
 export default function PassportPage() {
   const my = useMyVisits();
-  const { regions } = useRegions();
+  const { regions } = useLegacyRegions();
 
   // 표지: "closed"(표지) -> "opening"(열림 연출 1회) -> "opened"(내지)
   const [coverState, setCoverState] = useState<"closed" | "opening" | "opened">("closed");

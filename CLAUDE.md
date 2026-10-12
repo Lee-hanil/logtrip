@@ -45,8 +45,8 @@ Three independent npm packages (`contracts/`, `backend/`, `frontend/`) with no r
 Concept: "regional color sticker book" for people in their 20s. Light, crisp, app-like; not a government document.
 
 - **Stickers:** stamps and badges look like stickers: thick white border, slight tilt, short shadow (`.sticker` in `globals.css`, tilt via `--tilt`).
-- **Tokens** (`tailwind.config.ts`): ink navy `ink #14193A` (text, primary buttons), `bg #F5F6FA`, `card #FFFFFF`, `line #E3E6EF` (thin borders), `muted #6B7088`, electric blue `point #3D5AFE`, lemon `lemon #FFE14D` (badges and highlights only).
-- **Region colors:** each region has its own color, used the same way in chips, map markers, progress, and badges. The mapping lives only in `frontend/src/theme/regions.ts` (`getRegionColor(name)` returns `{fill, tint, on}`). Unknown or missing regions get `DEFAULT_REGION_COLOR`. Region order and names come from `GET /regions`; never hardcode them elsewhere. (v3 redefines regions by TourAPI 시·도 codes, so this table must be redone then.) Festivals use a separate marker color, not a region color.
+- **Tokens** (`tailwind.config.ts`): ink navy `ink #14193A` (text, primary buttons), `bg #F5F6FA`, `card #FFFFFF`, `line #E3E6EF` (thin borders), `muted #6B7088`, electric blue `point #3D5AFE`, lemon `lemon #FFE14D` (badges, highlights, and festival pins/badges only).
+- **Region colors:** each region has its own color, used the same way in chips, map markers, progress, and badges. The mapping lives only in `frontend/src/theme/regions.ts` (`getRegionColor(name)` returns `{fill, tint, on}`). Unknown or missing regions get `DEFAULT_REGION_COLOR`. Region order and names come from `GET /regions` (`shortName`, keyed by TourAPI 시·도 code); never hardcode them elsewhere. The 16 시·도 fills plus lemon are at least CIEDE2000 ΔE 14 apart, and ink navy reaches 4.5:1 on every fill; re-check both when changing a color. v2-only region names stay in `LEGACY_REGION_COLORS` until step 7. Festivals use `FESTIVAL_COLOR` (lemon) for pins and the "진행 중"/"D-n" badge (`components/map/FestivalBadge.tsx`), never a region color; pins stay text-free, so the badge goes on labels and cards.
 - **Font:** Pretendard only, with weights 400/600/800 for hierarchy. No Black Han Sans, IBM Plex Mono, or Noto Sans KR. Use `tabular-nums` for numbers.
 - **Radius hierarchy:** large sheet `rounded-sheet` 28px, card `rounded-card` 20px, button `rounded-btn` 16px, chip `rounded-full`. Don't give every element the same radius or the same grey shadow. Keep shadows very faint (`shadow-sheet`, `shadow-sticker`, `shadow-float`) and separate things with thin `border-line` borders instead.
 - **Don't use:** page numbers like "PAGE 01", lat/lng headers, English all-caps labels, meta text joined with dots, buttons with arrows (→), or government terms like "출입국/사증/색인". Use only "여권", "도장", "뱃지", "발자국", "쿠폰".
@@ -66,27 +66,54 @@ npx hardhat keystore set SEPOLIA_RPC_URL          # also SEPOLIA_PRIVATE_KEY
 ```
 v2-only scripts (to be replaced for Base Sepolia): `deploy:sepolia`, `register:sepolia`, `check:sepolia`, `export:shared`. For test writing, `hardhat.config.ts`, or network interaction, use the `hardhat` / `hardhat-toolbox-viem` skills under `contracts/.agents/skills/` (see `contracts/CLAUDE.md`). `test/BackendIntegration.ts` imports `../../backend/dist/app.js`, so run `npm run build` in `backend/` first.
 
-### backend/ (Express, ESM TypeScript, port 4000)
+### backend/ (Express, ESM TypeScript, Prisma 7 + PostgreSQL 16, port 4000)
 ```bash
-npm run build          # tsc -> dist/ (dist/ is committed)
-npm test               # node --test via tsx, supertest
-node --import tsx --test test/api.test.ts   # single file; add --test-name-pattern="..." for one case
+npm run build          # tsc -> dist/ (dist/ is committed, including dist/generated)
+npm test               # pretest migrates logtrip_test, then node --test (one file at a time) via tsx, supertest
+node --import tsx --test test/places.test.ts   # single file (run npm run pretest once first); --test-name-pattern="..." for one case
+npm run db:migrate     # prisma migrate dev on logtrip_dev (after editing prisma/schema.prisma)
+npx prisma generate    # regenerate src/generated/prisma (gitignored; postinstall does this)
+npm run sync:tourapi   # TourAPI → places. --region 11 (one 시·도), --kind attraction|festival, --page-size, --delay, --no-link
+npm run link:legacy    # re-link v2 locations.json to places (no TourAPI calls)
 ```
+Postgres CLI tools are at `/opt/homebrew/opt/postgresql@16/bin` if not on PATH.
 
 ### frontend/ (Next.js 14 App Router, Tailwind)
 ```bash
 npx tsc --noEmit
-npm run build
+npx next build --no-lint   # plain `npm run build` also runs ESLint, which we don't run
 ```
+
+## v3 so far (step 1: places, regions, map)
+
+- **DB:** Prisma schema `backend/prisma/schema.prisma` has every design §9 table plus `sync_runs` (resumable collection) and `places.legacy_location_id` (v2 link, removed in step 7). Config is `backend/prisma.config.ts`: `DATABASE_URL` → `logtrip_dev`; `PRISMA_TARGET=test` → `DATABASE_URL_TEST` (default `postgresql://$USER@localhost:5432/logtrip_test`). The client is `src/db.ts` (`createDb(url)`, `@prisma/adapter-pg`). Tests inject it via `createApp(config, { db, now })`, and `test/helpers/testDb.ts` refuses any DB not named `logtrip_test`.
+- **TourAPI** (`src/services/tourapi.ts`): `https://apis.data.go.kr/B551011/KorService2/{areaBasedList2|searchFestival2|ldongCode2}`. Use the *decoding* key; `URLSearchParams` encodes it. Region is `lDongRegnCd` (the `areacode` field is mostly empty). There are 16 시·도; 광주 and 전남 are merged as `12`, and 세종 is `36110`. Gateway errors come back as XML even with `_type=json`: code 22 means the quota is exceeded (stop and resume tomorrow), codes 20/30–32 mean a key problem.
+- **Collection** (`src/services/placeSync.ts`):
+  - Attractions come from `contentTypeId=12`. Festivals come from `searchFestival2`, starting 90 days back.
+  - Places are upserted by `contentid`, with images forced to https. The default radius is 200m for attractions and 500m for festivals; later syncs never overwrite radius, `isMasterSpot`, or the legacy link.
+  - Every saved page advances `sync_runs.next_page`, so re-running the same command resumes.
+  - 시·도 order, short names, and centers live in `backend/data/regions-v3.json`; official names come from `ldongCode2`.
+  - `src/services/legacyLink.ts` links the 44 v2 locations by name within 600m (some v2 coordinates sit 400–500m from TourAPI's).
+- **API** (`src/routes/places.ts`; all three return 503 without a DB):
+  - `GET /places?bbox=swLat,swLng,neLat,neLng&type=&region=&limit=` returns `{places, total, truncated}` with at most 300 places. They are spread evenly over a 16×16 grid; within each cell, festivals come first, then v2-linked places, then places with a photo.
+  - Visible places are all attractions, plus festivals that haven't ended and start within 30 days (KST).
+  - `GET /places/:id` returns one place, including ended festivals.
+  - `GET /regions` returns place count, ongoing/upcoming festival counts, and bounds per 시·도.
+  - The v2 regions endpoint moved to `GET /v2/regions`.
+- **Map** (`app/page.tsx`): places come from `hooks/usePlaces.ts`. It refetches on each user-made `idle` (bbox rounded to about 100m, previous data kept), and markers are diffed by id.
+  - Region chips (`RegionChips`) use 시·도 codes, plus a "축제만 보기" toggle; a chip fits the region's `bounds`.
+  - With a region selected, labels are de-overlapped with `pickVisibleLabels` at any zoom. There are too many places to show them all, so `placeLabels` is no longer used here.
+  - Only v2-linked places get "도장 찍기" (→ `/check-in/{v2 id}`, demo coordinates taken from the v2 location) and on-chain visited state. All others show "준비 중".
+  - The overall progress bar is gone until step 3a.
 
 ## Current code (v2, being replaced)
 
 What still exists and how it maps to v3 (see design §1 table):
 
-- **Data:** `backend/data/locations.json` (44 landmarks), `regions.json` (11 custom regions), `partners.json`. Served by `GET /locations`, `/regions`, `/partners`. Frontend fetches them only through `hooks/useLocations.ts` and `hooks/useRegions.ts`; on failure pages show `components/LocationsStatus.tsx`, never a stale list. v3 moves places/regions to PostgreSQL from TourAPI.
+- **Data:** `backend/data/locations.json` (44 landmarks), `regions.json` (11 custom regions), `partners.json`. Served by `GET /locations`, `/v2/regions`, `/partners`. Frontend fetches them only through `hooks/useLocations.ts` and `hooks/useLegacyRegions.ts` (passport, check-in, benefits, `useRegionProgress`); on failure pages show `components/LocationsStatus.tsx`, never a stale list.
 - **Check-in:** `check-in/[id]` resizes a photo (1280px, JPEG 0.8) → `POST /upload` (multer, magic-byte check, 5MB, Pinata IPFS, returns bare CID) → `POST /verify-visit` (Haversine in `backend/src/utils/haversine.ts`, authoritative) → backend signature (`services/signer.ts`, EIP-191 over `user, locationId, nonce, deadline, chainId, contract`) → user's MetaMask calls `TravelLog.recordVisit`. v3 keeps the GPS and upload parts and drops the signature + user transaction.
 - **Reads:** `hooks/useMyVisits.ts` turns `getVisits` into stamps (one per location, repeat visits as ×N, distinct-location counts); visits whose location is gone are hidden. The feed (`feed/[id]`) scans `VisitRecorded` logs via `utils/visitLogs.ts`. Both become DB reads in v3.
-- **Map:** `app/page.tsx` + `components/map/`: Kakao map, `MarkerClusterer` (SDK loaded with `libraries=clusterer`), label overlays de-overlapped per `idle` (`utils/mapLabels.ts`, `LABEL_MAX_LEVEL` 7), region fit (`utils/mapFit.ts`), three-snap `SpotSheet`. Demo location only with `NEXT_PUBLIC_DEMO_MODE=true` (`config/demo.ts`). Reused in v3; needs viewport-based loading for TourAPI-scale data and festival markers.
+- **Map mechanics kept from v2:** `MarkerClusterer` (SDK loaded with `libraries=clusterer`, `minLevel` = `LABEL_MAX_LEVEL + 1`), label overlays de-overlapped per `idle` (`utils/mapLabels.ts`, `LABEL_MAX_LEVEL` 7), fits (`utils/mapFit.ts`), the three-snap `SpotSheet`. Demo location only with `NEXT_PUBLIC_DEMO_MODE=true` (`config/demo.ts`).
 - **Benefits:** challenge → `useSignMessage` → `/benefits/verify` → 6-digit code, state in memory (`services/benefits.ts`). Replaced by footprint-based ERC-1155 coupons and one-minute QR redemption.
 - **Shared metadata:** `shared/TravelLog.json` (address, deployBlock, chainId, signer, ABI) is read by `frontend/src/config/contract.ts` and `backend/src/config.ts`; the same single-source pattern should be used for `LogTripCoupon` / `StampAnchor`.
 - **Env loading:** backend reads `backend/.env`, then the repo-root `.env`; tests bypass env with `createApp(customConfig)`.

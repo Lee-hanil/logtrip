@@ -11,6 +11,8 @@ import {
   type VerifyVisitRequest,
 } from "./types.js";
 import { loadData, toRegionId } from "./data.js";
+import { createDb, type Db } from "./db.js";
+import { createPlaceRouter } from "./routes/places.js";
 import { calculateDistanceMeters } from "./utils/haversine.js";
 import { createVisitSignature, generateNonce } from "./services/signer.js";
 import { createHasVisitedReader, type HasVisitedFn } from "./services/chain.js";
@@ -37,6 +39,8 @@ export interface AppDeps {
   now?: () => number;
   // 테스트에서 실제 Pinata 업로드 대신 주입하는 함수
   uploadToIpfs?: UploadToIpfsFn;
+  // 테스트에서 logtrip_test에 연결한 클라이언트를 주입. 없으면 DATABASE_URL로 만들고, 그것도 없으면 장소 API는 503
+  db?: Db;
 }
 
 export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps = {}) {
@@ -56,6 +60,7 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
           pinataGateway: activeConfig.pinataGateway,
         })
       : null);
+  const db = deps.db ?? (activeConfig.databaseUrl ? createDb(activeConfig.databaseUrl) : null);
   const benefitStore = createBenefitStore();
   const app = express();
 
@@ -101,8 +106,8 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
     res.json(locations);
   });
 
-  // 1-1. GET /regions - 지역 목록 (온체인 regionId, 명소 수, 지도 이동용 중심 좌표·레벨)
-  app.get("/regions", (_req: Request, res: Response) => {
+  // 1-1. GET /v2/regions - v2 지역 목록 (온체인 regionId, 명소 수). v2 여권·체크인 전용, 7단계에서 제거
+  app.get("/v2/regions", (_req: Request, res: Response) => {
     res.json(
       regions.map((region, index) => ({
         ...region,
@@ -111,6 +116,9 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
       }))
     );
   });
+
+  // v3: GET /places, GET /places/:id, GET /regions (PostgreSQL)
+  app.use(createPlaceRouter({ db, now }));
 
   // 2. POST /verify-visit - GPS 검증 및 서명 발급
   app.post("/verify-visit", async (req: Request<{}, {}, VerifyVisitRequest>, res: Response) => {
