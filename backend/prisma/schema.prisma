@@ -55,7 +55,7 @@ enum CouponTier {
 
 enum CouponOpKind {
   claim
-  exchange
+  swap
   redeem
 }
 
@@ -375,8 +375,10 @@ model CouponOp {
   opId           String         @unique @map("op_id")
   campaignId     Int            @map("campaign_id")
   campaign       Campaign       @relation(fields: [campaignId], references: [id])
-  // 바꾸기: 원래 쿠폰의 캠페인
+  // 바꾸기: 원래 쿠폰의 캠페인 (campaignId는 바꿀 캠페인)
   fromCampaignId Int?           @map("from_campaign_id")
+  // 바꾸기·사용 대상 쿠폰
+  couponId       Int?           @map("coupon_id")
   // held·submitted 동안 사용 가능 잔액에서 빠지는 발자국 (홀드)
   footprintCost  Int            @map("footprint_cost")
   attempts       Int            @default(0)
@@ -423,11 +425,34 @@ model Coupon {
   issueOp    CouponOp     @relation(fields: [issueOpId], references: [id])
   status     CouponStatus @default(active)
   txHash     String?      @map("tx_hash")
+  // 바꾸기 진행 중 잠금 (그 swap op id). 잠겨 있으면 다시 바꾸기·쓰기 불가
+  lockOpId   Int?         @map("lock_op_id")
+  // 가게에서 사용 처리된 시각 (온체인 소각은 redeem op가 뒤에서)
+  redeemedAt DateTime?    @map("redeemed_at")
   createdAt  DateTime     @default(now()) @map("created_at")
   updatedAt  DateTime     @default(now()) @updatedAt @map("updated_at")
 
+  redeemTokens RedeemToken[]
+
   @@index([userId, status])
   @@map("coupons")
+}
+
+// QR 사용 일회용 토큰. 원문은 저장하지 않고 sha256만. 새로 받으면 이전 토큰은 revoked
+model RedeemToken {
+  id               Int       @id @default(autoincrement())
+  userId           Int       @map("user_id")
+  couponId         Int       @map("coupon_id")
+  coupon           Coupon    @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  tokenHash        String    @unique @map("token_hash")
+  expiresAt        DateTime  @map("expires_at")
+  usedAt           DateTime? @map("used_at")
+  revokedAt        DateTime? @map("revoked_at")
+  usedByMerchantId Int?      @map("used_by_merchant_id")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  @@index([couponId])
+  @@map("redeem_tokens")
 }
 
 model Anchor {

@@ -27,8 +27,8 @@ function shortMessage(error) {
     const message = error instanceof BaseError ? error.shortMessage : error instanceof Error ? error.message : String(error);
     return message.split("\n")[0].slice(0, 200);
 }
-export function createViemCouponChain(options) {
-    const key = options.minterPrivateKey.trim();
+function createViemBase(options) {
+    const key = options.privateKey.trim();
     const account = privateKeyToAccount((key.startsWith("0x") ? key : `0x${key}`));
     if (options.deployment.chainId !== baseSepolia.id) {
         throw new Error(`LogTripCoupon chainId ${options.deployment.chainId}가 Base Sepolia(${baseSepolia.id})가 아니에요.`);
@@ -50,27 +50,44 @@ export function createViemCouponChain(options) {
             return { ok: false, kind: "network", message: shortMessage(error) };
         }
     }
+    async function receipt(txHash, timeoutMs) {
+        try {
+            const r = await publicClient.waitForTransactionReceipt({ hash: txHash, timeout: timeoutMs });
+            return r.status === "success" ? "success" : "reverted";
+        }
+        catch {
+            return "pending";
+        }
+    }
+    async function isOperationUsed(opId) {
+        return (await publicClient.readContract({ ...contract, functionName: "isOperationUsed", args: [opId] }));
+    }
+    return { account, publicClient, contract, send, receipt, isOperationUsed };
+}
+export function createViemCouponChain(options) {
+    const base = createViemBase({ rpcUrl: options.rpcUrl, privateKey: options.minterPrivateKey, deployment: options.deployment });
     return {
-        minterAddress: account.address,
-        createCampaign: (a) => send("createCampaign", [a.tokenId, a.merchantId, a.tier, a.maxSupply, a.startsAt, a.endsAt, a.redeemEndsAt]),
-        issue: (to, tokenId, opId) => send("issue", [to, tokenId, opId]),
-        async receipt(txHash, timeoutMs) {
-            try {
-                const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash, timeout: timeoutMs });
-                return receipt.status === "success" ? "success" : "reverted";
-            }
-            catch {
-                return "pending";
-            }
-        },
-        async isOperationUsed(opId) {
-            return (await publicClient.readContract({ ...contract, functionName: "isOperationUsed", args: [opId] }));
-        },
+        minterAddress: base.account.address,
+        createCampaign: (a) => base.send("createCampaign", [a.tokenId, a.merchantId, a.tier, a.maxSupply, a.startsAt, a.endsAt, a.redeemEndsAt]),
+        issue: (to, tokenId, opId) => base.send("issue", [to, tokenId, opId]),
+        swap: (user, fromTokenId, toTokenId, opId) => base.send("swap", [user, fromTokenId, toTokenId, opId]),
+        receipt: base.receipt,
+        isOperationUsed: base.isOperationUsed,
         async campaignExists(tokenId) {
-            const campaign = (await publicClient.readContract({ ...contract, functionName: "campaigns", args: [tokenId] }));
+            const campaign = (await base.publicClient.readContract({ ...base.contract, functionName: "campaigns", args: [tokenId] }));
             // 없는 캠페인은 startsAt(7번째 값)이 0
             return Number(campaign[7]) !== 0;
         },
-        minterBalance: () => publicClient.getBalance({ address: account.address }),
+        minterBalance: () => base.publicClient.getBalance({ address: base.account.address }),
+    };
+}
+export function createViemRedeemerChain(options) {
+    const base = createViemBase({ rpcUrl: options.rpcUrl, privateKey: options.redeemerPrivateKey, deployment: options.deployment });
+    return {
+        redeemerAddress: base.account.address,
+        redeem: (user, tokenId, opId) => base.send("redeem", [user, tokenId, opId]),
+        receipt: base.receipt,
+        isOperationUsed: base.isOperationUsed,
+        redeemerBalance: () => base.publicClient.getBalance({ address: base.account.address }),
     };
 }

@@ -19,6 +19,7 @@ import { createImageFetcher } from "./services/photoCheck.js";
 import { createVerificationRouter } from "./routes/verifications.js";
 import { createCampaignRouter } from "./routes/campaigns.js";
 import { createCouponRouter } from "./routes/coupons.js";
+import { createRedemptionRouter } from "./routes/redemptions.js";
 export function createApp(customConfig, deps = {}) {
     const activeConfig = { ...config, ...customConfig };
     const now = deps.now ?? (() => Date.now());
@@ -129,6 +130,13 @@ export function createApp(customConfig, deps = {}) {
         couponEnabled: Boolean(deps.couponQueue),
         kickQueue,
         claimRateLimit: activeConfig.claimRateLimit,
+        redeemTokenTtlMs: activeConfig.redeemTokenTtlMs,
+    }));
+    app.use(createRedemptionRouter({
+        db,
+        now,
+        kickRedeemQueue: () => deps.redeemQueue?.kick(),
+        redeemRateLimit: activeConfig.redeemRateLimit,
     }));
     // 1-2. GET /partners - v2 제휴업체 목록. 프론트는 더 쓰지 않으며 7단계에서 제거
     app.get("/partners", (_req, res) => {

@@ -1,7 +1,18 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type AdminMerchant, type Campaign, type CouponOp, type MerchantStatus, type MyCoupons, type ShopResponse } from "@/types";
+import {
+  type AdminMerchant,
+  type AdminRedemption,
+  type Campaign,
+  type CouponOp,
+  type MerchantRedemption,
+  type MerchantStatus,
+  type MyCoupons,
+  type RedeemResult,
+  type ShopResponse,
+  type SwapOptions,
+} from "@/types";
 import { api } from "@/utils/api";
 import { PASSPORT_QUERY_KEY } from "@/hooks/usePassport";
 
@@ -95,5 +106,77 @@ export function useReview(kind: "merchants" | "campaigns") {
     mutationFn: ({ id, decision, note }: { id: number; decision: "approve" | "reject"; note?: string }) =>
       api(`/admin/${kind}/${id}/${decision}`, { method: "POST", json: note ? { note } : {} }),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["admin", kind] }),
+  });
+}
+
+// ── 바꾸기·쓰기 (5b) ──
+
+export function useSwapOptions(couponId: number | null) {
+  return useQuery({
+    queryKey: ["coupons", "swap-options", couponId],
+    queryFn: () => api<SwapOptions>(`/coupons/${couponId}/swap-options`),
+    enabled: couponId !== null,
+    retry: 1,
+  });
+}
+
+export function useSwapCoupon() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ couponId, toCampaignId, idempotencyKey }: { couponId: number; toCampaignId: number; idempotencyKey: string }) =>
+      api<{ op: CouponOp }>(`/coupons/${couponId}/swap`, { method: "POST", json: { toCampaignId }, headers: { "Idempotency-Key": idempotencyKey } }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["coupons"] }),
+  });
+}
+
+/** QR 일회용 토큰 (새로 받으면 이전 것은 무효) */
+export function useRedeemToken() {
+  return useMutation({
+    mutationFn: (couponId: number) => api<{ token: string; expiresAt: string }>(`/coupons/${couponId}/redeem-token`, { method: "POST", json: {} }),
+  });
+}
+
+/** QR 화면에서 사용 처리됐는지 2초마다 확인 */
+export function useCouponStatus(couponId: number | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ["coupons", "status", couponId],
+    queryFn: () => api<{ status: MyCoupons["coupons"][number]["status"]; locked: boolean; redeemedAt: string | null }>(`/coupons/${couponId}/status`),
+    enabled: enabled && couponId !== null,
+    refetchInterval: (query) => (query.state.data?.status === "redeemed" ? false : 2000),
+  });
+}
+
+export function useMerchantRedeem() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (token: string) => api<{ redeemed: RedeemResult }>("/merchant/redeem", { method: "POST", json: { token } }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["merchant", "redemptions"] }),
+  });
+}
+
+export function useMerchantRedemptions(enabled = true) {
+  return useQuery({
+    queryKey: ["merchant", "redemptions"],
+    queryFn: () => api<{ redemptions: MerchantRedemption[] }>("/merchant/redemptions"),
+    enabled,
+    retry: 1,
+    refetchInterval: (query) => (query.state.data?.redemptions.some((r) => r.chain === "recording") ? 5000 : false),
+  });
+}
+
+export function useAdminRedemptions(all: boolean, enabled = true) {
+  return useQuery({
+    queryKey: ["admin", "redemptions", all],
+    queryFn: () => api<{ redemptions: AdminRedemption[] }>(`/admin/redemptions${all ? "?status=all" : ""}`),
+    enabled,
+    retry: 1,
+  });
+}
+
+export function useRetryRedemption() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (opId: number) => api(`/admin/redemptions/${opId}/retry`, { method: "POST", json: {} }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["admin", "redemptions"] }),
   });
 }

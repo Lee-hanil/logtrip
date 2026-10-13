@@ -58,3 +58,9 @@ export const BASESCAN_TX = (hash: string) => `https://sepolia.basescan.org/tx/${
 export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" });
 }
+
+export const SWAP_BLOCKED_TEXT: Record<"COUPON_NOT_ACTIVE" | "COUPON_LOCKED" | "SWAP_PERIOD_ENDED", string> = {
+  COUPON_NOT_ACTIVE: "이미 쓰거나 바꿨거나 사용 기간이 끝난 쿠폰이에요.",
+  COUPON_LOCKED: "지금 바꾸는 중이에요.",
+  SWAP_PERIOD_ENDED: "받기 기간이 끝난 쿠폰은 바꿀 수 없어요. 사용 마감 전까지 그대로 쓸 수 있어요.",
+};

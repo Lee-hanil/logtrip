@@ -40,7 +40,7 @@ export const CouponTier = {
 };
 export const CouponOpKind = {
     claim: 'claim',
-    exchange: 'exchange',
+    swap: 'swap',
     redeem: 'redeem'
 };
 export const CouponOpStatus = {

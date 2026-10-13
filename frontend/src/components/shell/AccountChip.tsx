@@ -23,11 +23,18 @@ function RoleBadge({ role }: { role: SessionUser["role"] }) {
 // 역할별 메뉴: 모두 쿠폰함, 승인된 가게는 내 캠페인, 운영자는 승인 화면과 사진 인증 기록
 function menuLinks(user: SessionUser): { href: string; label: string }[] {
   const links = [{ href: "/coupons", label: "쿠폰함" }];
-  if (user.merchant?.status === "approved") links.push({ href: "/merchant/campaigns", label: "내 캠페인" });
+  if (user.merchant?.status === "approved") {
+    links.push(
+      { href: "/merchant/campaigns", label: "내 캠페인" },
+      { href: "/merchant/scan", label: "QR 스캔" },
+      { href: "/merchant/redemptions", label: "사용 내역" }
+    );
+  }
   if (user.role === "admin") {
     links.push(
       { href: "/admin/merchants", label: "가게 승인" },
       { href: "/admin/campaigns", label: "캠페인 승인" },
+      { href: "/admin/redemptions", label: "소각 확인" },
       { href: "/admin/verifications", label: "사진 인증 기록" }
     );
   }

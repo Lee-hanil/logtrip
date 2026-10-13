@@ -174,11 +174,63 @@ interface CouponCampaignBrief {
   merchant: { name: string; category: MerchantCategory };
 }
 
+export type SwapBlockedReason = "COUPON_NOT_ACTIVE" | "COUPON_LOCKED" | "SWAP_PERIOD_ENDED";
+
 // GET /me/coupons
+export interface MyCoupon {
+  id: number;
+  status: "active" | "redeemed" | "swapped" | "expired";
+  // 바꾸는 중 (쓰기·다시 바꾸기 불가)
+  locked: boolean;
+  swapBlockedReason: SwapBlockedReason | null;
+  txHash: string | null;
+  redeemedAt: string | null;
+  // 사용된 쿠폰의 온체인 소각 기록
+  redeem: { status: "recording" | "recorded"; txHash: string | null } | null;
+  createdAt: string;
+  campaign: CouponCampaignBrief;
+}
+
 export interface MyCoupons {
-  coupons: { id: number; status: "active" | "redeemed" | "swapped" | "expired"; txHash: string | null; createdAt: string; campaign: CouponCampaignBrief }[];
-  processing: { opId: number; footprintCost: number; createdAt: string; campaign: CouponCampaignBrief }[];
-  refunded: { opId: number; footprintCost: number; updatedAt: string; campaign: CouponCampaignBrief }[];
+  coupons: MyCoupon[];
+  processing: { kind: "claim" | "swap"; opId: number; footprintCost: number; createdAt: string; campaign: CouponCampaignBrief }[];
+  refunded: { kind: "claim" | "swap"; opId: number; footprintCost: number; updatedAt: string; campaign: CouponCampaignBrief }[];
+}
+
+// GET /coupons/:id/swap-options
+export interface SwapOptions {
+  reason: SwapBlockedReason | null;
+  campaigns: { id: number; title: string; benefit: string; tier: CouponTier; merchant: { name: string; category: MerchantCategory }; remaining: number; redeemEndsAt: string }[];
+}
+
+// POST /merchant/redeem 결과 (손님 정보 없음)
+export interface RedeemResult {
+  couponId: number;
+  title: string;
+  benefit: string;
+  redeemedAt: string;
+}
+
+// GET /merchant/redemptions
+export interface MerchantRedemption {
+  couponId: number;
+  title: string;
+  benefit: string;
+  redeemedAt: string | null;
+  chain: "recording" | "recorded" | "needs_check";
+  txHash: string | null;
+}
+
+// GET /admin/redemptions
+export interface AdminRedemption {
+  id: number;
+  status: CouponOp["status"];
+  attempts: number;
+  lastError: string | null;
+  txHash: string | null;
+  couponId: number | null;
+  updatedAt: string;
+  campaign: { id: number; title: string; merchant: { name: string } };
 }
 
 // v3 체크인 (POST /check-ins)

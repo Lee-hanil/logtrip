@@ -27,12 +27,16 @@ export function logStartupCheck() {
     }
     console.log(`[LogTrip Backend] BASE_SEPOLIA_RPC_URL: ${isSet(config.baseSepoliaRpcUrl)}`);
     console.log(`[LogTrip Backend] MINTER_PRIVATE_KEY: ${isSet(config.minterPrivateKey)}`);
+    console.log(`[LogTrip Backend] REDEEMER_PRIVATE_KEY: ${isSet(config.redeemerPrivateKey)}`);
     console.log(`[LogTrip Backend] LogTripCoupon: ${config.couponDeployment ? `${config.couponDeployment.address} (chainId ${config.couponDeployment.chainId})` : "없음"}`);
     const missingCoupon = [
         !config.baseSepoliaRpcUrl && "BASE_SEPOLIA_RPC_URL (backend/.env)",
         !config.minterPrivateKey && "MINTER_PRIVATE_KEY (backend/.env)",
         !config.couponDeployment && "shared/LogTripCoupon.json",
     ].filter(Boolean);
+    if (!config.redeemerPrivateKey) {
+        warnings.push("REDEEMER_PRIVATE_KEY (backend/.env)가 없어서 쿠폰 소각 큐를 켜지 못했어요. 가게 사용 처리는 되지만 온체인 기록은 밀려 있어요.");
+    }
     if (missingCoupon.length > 0) {
         warnings.push(`쿠폰 발급 큐를 켜지 못했어요. 없는 설정: ${missingCoupon.join(", ")}. 쿠폰샵 목록은 보이지만 받기와 캠페인 온체인 등록은 멈춰 있어요.`);
     }

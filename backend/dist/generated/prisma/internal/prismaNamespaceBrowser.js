@@ -52,6 +52,7 @@ export const ModelName = {
     CouponOp: 'CouponOp',
     CouponEvent: 'CouponEvent',
     Coupon: 'Coupon',
+    RedeemToken: 'RedeemToken',
     Anchor: 'Anchor',
     SyncRun: 'SyncRun'
 };
@@ -215,6 +216,7 @@ export const CouponOpScalarFieldEnum = {
     opId: 'opId',
     campaignId: 'campaignId',
     fromCampaignId: 'fromCampaignId',
+    couponId: 'couponId',
     footprintCost: 'footprintCost',
     attempts: 'attempts',
     nextAttemptAt: 'nextAttemptAt',
@@ -239,8 +241,21 @@ export const CouponScalarFieldEnum = {
     issueOpId: 'issueOpId',
     status: 'status',
     txHash: 'txHash',
+    lockOpId: 'lockOpId',
+    redeemedAt: 'redeemedAt',
     createdAt: 'createdAt',
     updatedAt: 'updatedAt'
+};
+export const RedeemTokenScalarFieldEnum = {
+    id: 'id',
+    userId: 'userId',
+    couponId: 'couponId',
+    tokenHash: 'tokenHash',
+    expiresAt: 'expiresAt',
+    usedAt: 'usedAt',
+    revokedAt: 'revokedAt',
+    usedByMerchantId: 'usedByMerchantId',
+    createdAt: 'createdAt'
 };
 export const AnchorScalarFieldEnum = {
     id: 'id',

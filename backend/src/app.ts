@@ -20,6 +20,7 @@ import { createImageFetcher, type FetchImageFn, type PhotoAnalyzer } from "./ser
 import { createVerificationRouter } from "./routes/verifications.js";
 import { createCampaignRouter } from "./routes/campaigns.js";
 import { createCouponRouter } from "./routes/coupons.js";
+import { createRedemptionRouter } from "./routes/redemptions.js";
 
 export interface AppDeps {
   // 테스트에서 만료/날짜 변경을 재현하기 위한 시계 (ms)
@@ -36,6 +37,8 @@ export interface AppDeps {
   fetchReferenceImage?: FetchImageFn;
   // 쿠폰 발급 큐 (index.ts가 MINTER 체인 클라이언트로 띄움). 없으면 쿠폰 받기는 503, 테스트는 가짜 kick을 주입
   couponQueue?: { kick(): void };
+  // 쿠폰 사용(소각) 큐 (REDEEMER 키). 없어도 가게 사용 처리는 되고, 소각만 나중에
+  redeemQueue?: { kick(): void };
 }
 
 export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps = {}) {
@@ -170,6 +173,15 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
       couponEnabled: Boolean(deps.couponQueue),
       kickQueue,
       claimRateLimit: activeConfig.claimRateLimit,
+      redeemTokenTtlMs: activeConfig.redeemTokenTtlMs,
+    })
+  );
+  app.use(
+    createRedemptionRouter({
+      db,
+      now,
+      kickRedeemQueue: () => deps.redeemQueue?.kick(),
+      redeemRateLimit: activeConfig.redeemRateLimit,
     })
   );
 

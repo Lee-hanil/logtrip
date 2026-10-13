@@ -105,6 +105,16 @@ export const config = {
     MEAL: positiveIntEnv("COUPON_COST_MEAL", 6),
     STAY: positiveIntEnv("COUPON_COST_STAY", 12),
   },
+  // 쿠폰 사용(소각)은 REDEEMER 키로 따로 보냄 (MINTER와 nonce 분리)
+  redeemerPrivateKey: process.env.REDEEMER_PRIVATE_KEY || "",
+  redeemerMinBalanceEth: Number(process.env.REDEEMER_MIN_BALANCE_ETH) > 0 ? Number(process.env.REDEEMER_MIN_BALANCE_ETH) : 0.002,
+  // QR 일회용 토큰 유효 시간
+  redeemTokenTtlMs: positiveIntEnv("REDEEM_TOKEN_TTL_MS", 60_000),
+  // 가게 QR 사용 처리 rate limit (가게 사용자별): 기본 1분에 30회
+  redeemRateLimit: {
+    windowMs: positiveIntEnv("REDEEM_RATE_LIMIT_WINDOW_MS", 60_000),
+    limit: positiveIntEnv("REDEEM_RATE_LIMIT_MAX", 30),
+  },
   // MINTER 지갑 잔액이 이보다 적으면 시작 점검에서 경고 (ETH)
   minterMinBalanceEth: Number(process.env.MINTER_MIN_BALANCE_ETH) > 0 ? Number(process.env.MINTER_MIN_BALANCE_ETH) : 0.002,
   // 쿠폰 받기 사용자별 rate limit: 기본 10분에 10회

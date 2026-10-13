@@ -6,7 +6,7 @@ LogTrip v3: a travel sticker book where GPS + in-app-camera check-ins earn **sta
 
 **`docs/v3-design.md` is the source of truth for features.** If this file and the design disagree, the design wins; point out the mismatch.
 
-**Migration status:** steps 1, 2, 3a, 3b, 4, and 5a are done (DB places, login and server wallets, DB stamps and footprints, automatic photo checks, the `LogTripCoupon` contract on Base Sepolia, merchant/campaign approval and coupon claiming). Next is 5b: swap, QR redeem, and merchant scan. MetaMask/wagmi and the on-chain check-in are gone. Coupons (steps 4–5) and the stamp proof (step 6) are not built yet. The "What is left of v2" section lists what remains; update it as each step lands.
+**Migration status:** steps 1–5 are done (DB places, login and server wallets, DB stamps and footprints, automatic photo checks, the `LogTripCoupon` contract on Base Sepolia, merchant/campaign approval, coupon claim, swap, and QR redeem). Next is step 6 (StampAnchor) and step 7 (cleanup). MetaMask/wagmi and the on-chain check-in are gone. Coupons (steps 4–5) and the stamp proof (step 6) are not built yet. The "What is left of v2" section lists what remains; update it as each step lands.
 
 **Decisions:**
 - DB: local PostgreSQL installed with Homebrew, two databases: `logtrip_dev` and `logtrip_test`. No pg-mem. Schema and migrations with Prisma.
@@ -281,6 +281,35 @@ There is no human review queue; every decision is automatic (design §4).
   - The "쿠폰" tab replaces "혜택" (`/benefits` redirects).
   - The account menu shows 쿠폰함, 내 캠페인 (approved merchants), and 가게 승인, 캠페인 승인, 사진 인증 기록 (admins).
   - The passport shows "홀드 중".
+
+## v3 so far (step 5b: swap, QR redeem, merchant scan)
+
+- **Swap** (`services/coupons.ts` `requestSwap`/`confirmSwap`/`refundSwap`, the MINTER queue handles `kind in (claim, swap)`):
+  - `POST /coupons/:id/swap {toCampaignId}` + `Idempotency-Key`.
+  - Checks: the coupon is owned, `active`, not locked, and its own campaign is inside the issue period. The last one is a contract rule: `SWAP_PERIOD_ENDED`, shown in the UI as `swapBlockedReason`.
+  - The target must be the same tier (`TIER_MISMATCH`), a different campaign (`SAME_CAMPAIGN`), open, and in stock. For SPECIAL targets the condition must be met.
+  - Under the user lock it reserves `remaining − 1` on the target, creates op `swap` `held`, and locks the coupon (`coupons.lock_op_id`, conditional, `COUPON_LOCKED`).
+  - Confirm: old coupon `swapped` and unlocked; a new `active` coupon (`issue_op_id` = swap op); `+1` on the original campaign (the contract's `swappedOut`). Refund: unlock, `+1` on the target. Footprints never change.
+  - `GET /coupons/:id/swap-options` lists candidates.
+- **QR redeem** (`services/couponRedeem.ts`):
+  - `POST /coupons/:id/redeem-token` returns a 32-byte base64url token. Only its sha256 is stored in `redeem_tokens`. TTL is `REDEEM_TOKEN_TTL_MS` (60s), and earlier tokens for the coupon are revoked. The QR text is `logtrip:redeem:<token>`.
+  - `GET /coupons/:id/status` is polled by the QR sheet.
+- **Merchant scan** (`routes/redemptions.ts`): `POST /merchant/redeem {token}`, for approved merchants, JSON, rate-limited (`REDEEM_RATE_LIMIT_*`).
+  - Check order: `TOKEN_INVALID` → `WRONG_MERCHANT` (checked first, so other shops learn nothing about the token or coupon) → `TOKEN_REVOKED` → `TOKEN_USED` → `TOKEN_EXPIRED` → `COUPON_NOT_ACTIVE` → `REDEEM_PERIOD_ENDED`.
+  - One transaction does a conditional token use, a conditional coupon `redeemed` (`status=active AND lock_op_id IS NULL`), and creates op `redeem` `held` (`idempotency_key = redeem:<couponId>`). If either update hits 0 rows, everything rolls back, so the token stays unused.
+  - The merchant gets "사용 완료" immediately; responses never include customer info.
+  - `GET /merchant/redemptions` shows the shop's history with chain state `recording`/`recorded`/`needs_check`.
+- **REDEEMER queue** (`processRedeemQueue`/`startRedeemQueue`, a separate `RedeemerChain` client with `REDEEMER_PRIVATE_KEY`, so nonces are separate from MINTER): it calls `redeem(user, tokenId, opId)`.
+  - Success, `OperationAlreadyUsed`, or a reverted tx with `isOperationUsed` → `confirmed` + `coupon_events`.
+  - Final reverts → `failed` immediately. Network errors back off up to `REDEEM_MAX_ATTEMPTS` (10), then `failed`.
+  - The coupon is never set back to `active`. Admins see `GET /admin/redemptions` (`/admin/redemptions` page) and retry with `POST /admin/redemptions/:opId/retry`.
+  - Startup logs the REDEEMER balance (`REDEEMER_MIN_BALANCE_ETH`).
+- **Frontend:**
+  - Coupon box: "쓰기" (`components/coupons/QrSheet.tsx`: `qrcode`, countdown, "새로 받기", then "사용 완료") and "바꾸기" (`SwapSheet.tsx`).
+  - `/merchant/scan`: `QrScanner.tsx` uses `BarcodeDetector`, or `jsqr` on a canvas, plus manual entry.
+  - `/merchant/redemptions` and `/admin/redemptions`.
+  - The account menu gets "QR 스캔" and "사용 내역" (merchants) and "소각 확인" (admins).
+- **Tests:** `test/couponUse.test.ts` (swap, QR, scan, redeem queue, permissions). Shared fakes are in `test/helpers/coupons.ts` (`fakeChain`, `fakeRedeemer`, `ownCoupon`).
 
 ## What is left of v2
 

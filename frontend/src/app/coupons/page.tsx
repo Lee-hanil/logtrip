@@ -2,12 +2,16 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Loader2 } from "lucide-react";
-import { type MyCoupons } from "@/types";
+import { type MyCoupon } from "@/types";
+import { BottomSheet } from "@/components/BottomSheet";
+import { QrSheet } from "@/components/coupons/QrSheet";
+import { SwapSheet } from "@/components/coupons/SwapSheet";
 import { PageContainer } from "@/components/shell/PageContainer";
-import { useMyCoupons } from "@/hooks/useCoupons";
+import { MY_COUPONS_QUERY_KEY, useMyCoupons } from "@/hooks/useCoupons";
 import { useSession } from "@/hooks/useSession";
-import { BASESCAN_TX, MERCHANT_CATEGORY_LABEL, TIER_LABEL, formatDate } from "@/utils/merchant";
+import { BASESCAN_TX, MERCHANT_CATEGORY_LABEL, SWAP_BLOCKED_TEXT, TIER_LABEL, formatDate } from "@/utils/merchant";
 
 type Tab = "active" | "processing" | "used" | "expired";
 const TABS: { key: Tab; label: string }[] = [
@@ -17,11 +21,12 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "expired", label: "만료" },
 ];
 
-type CouponItem = MyCoupons["coupons"][number];
+type CouponItem = MyCoupon;
 
-function CouponRow({ coupon }: { coupon: CouponItem }) {
+function CouponRow({ coupon, onUse, onSwap }: { coupon: CouponItem; onUse: () => void; onSwap: () => void }) {
   const c = coupon.campaign;
   const faded = coupon.status !== "active";
+  const usable = coupon.status === "active" && !coupon.locked;
   return (
     <li className={`rounded-card bg-card border border-line p-4 space-y-2 ${faded ? "opacity-70" : ""}`}>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -33,6 +38,30 @@ function CouponRow({ coupon }: { coupon: CouponItem }) {
       <p className="text-xs text-muted">
         <span className="font-semibold text-ink">{c.merchant.name}</span>에서 {formatDate(c.redeemEndsAt)}까지 사용
       </p>
+      {coupon.locked && <p className="text-xs font-semibold text-ink">바꾸는 중이에요. 끝나면 쓰거나 다시 바꿀 수 있어요.</p>}
+      {coupon.status === "redeemed" && coupon.redeemedAt && (
+        <p className="text-xs text-muted">
+          {formatDate(coupon.redeemedAt)} 사용{coupon.redeem?.status === "recording" ? ", 기록하는 중이에요" : ""}
+        </p>
+      )}
+      {usable && (
+        <div className="space-y-1.5 pt-1">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onSwap}
+              disabled={coupon.swapBlockedReason !== null}
+              className="flex-1 h-11 rounded-btn border border-line text-sm font-semibold text-ink disabled:opacity-40"
+            >
+              바꾸기
+            </button>
+            <button type="button" onClick={onUse} className="flex-1 h-11 rounded-btn bg-point text-white text-sm font-extrabold">
+              쓰기
+            </button>
+          </div>
+          {coupon.swapBlockedReason && <p className="text-xs text-muted">{SWAP_BLOCKED_TEXT[coupon.swapBlockedReason]}</p>}
+        </div>
+      )}
       {coupon.txHash && (
         <a
           href={BASESCAN_TX(coupon.txHash)}
@@ -54,6 +83,12 @@ export default function MyCouponsPage() {
   const isUser = sessionStatus === "user";
   const { data, isPending, isError, refetch } = useMyCoupons(isUser);
   const [tab, setTab] = useState<Tab>("active");
+  const [sheet, setSheet] = useState<{ mode: "use" | "swap"; coupon: CouponItem } | null>(null);
+  const queryClient = useQueryClient();
+  const closeSheet = () => {
+    setSheet(null);
+    void queryClient.invalidateQueries({ queryKey: MY_COUPONS_QUERY_KEY });
+  };
 
   if (sessionStatus === "loading" || (isUser && isPending)) {
     return (
@@ -109,7 +144,9 @@ export default function MyCouponsPage() {
           <ul className="space-y-2">
             {data.refunded.map((r) => (
               <li key={r.opId} className="rounded-btn bg-bg px-4 py-3 text-sm text-ink">
-                {r.campaign.title} 쿠폰을 발급하지 못해 발자국 {r.footprintCost}개를 돌려드렸어요.
+                {r.kind === "swap"
+                  ? `${r.campaign.title}(으)로 바꾸지 못했어요. 원래 쿠폰은 그대로예요.`
+                  : `${r.campaign.title} 쿠폰을 발급하지 못해 발자국 ${r.footprintCost}개를 돌려드렸어요.`}
               </li>
             ))}
           </ul>
@@ -142,7 +179,9 @@ export default function MyCouponsPage() {
                   <Loader2 className="w-5 h-5 text-point animate-spin motion-reduce:animate-none" aria-hidden="true" />
                   <div className="min-w-0">
                     <p className="text-base font-extrabold text-ink truncate">{p.campaign.title}</p>
-                    <p className="text-xs text-muted">발급 중이에요. 발자국 {p.footprintCost}개를 잡아 뒀어요.</p>
+                    <p className="text-xs text-muted">
+                      {p.kind === "swap" ? "바꾸는 중이에요." : `발급 중이에요. 발자국 ${p.footprintCost}개를 잡아 뒀어요.`}
+                    </p>
                   </div>
                 </li>
               ))}
@@ -158,11 +197,36 @@ export default function MyCouponsPage() {
         ) : (
           <ul className="space-y-3">
             {groups[tab].map((c) => (
-              <CouponRow key={c.id} coupon={c} />
+              <CouponRow key={c.id} coupon={c} onUse={() => setSheet({ mode: "use", coupon: c })} onSwap={() => setSheet({ mode: "swap", coupon: c })} />
             ))}
           </ul>
         )}
       </div>
+
+      <BottomSheet
+        open={sheet !== null}
+        onClose={closeSheet}
+        title={<span className="text-lg font-extrabold text-ink">{sheet?.mode === "use" ? "쿠폰 쓰기" : "쿠폰 바꾸기"}</span>}
+      >
+        {sheet?.mode === "use" && (
+          <QrSheet
+            couponId={sheet.coupon.id}
+            title={sheet.coupon.campaign.title}
+            benefit={sheet.coupon.campaign.benefit}
+            onUsed={() => void queryClient.invalidateQueries({ queryKey: MY_COUPONS_QUERY_KEY })}
+          />
+        )}
+        {sheet?.mode === "swap" && (
+          <SwapSheet
+            couponId={sheet.coupon.id}
+            title={sheet.coupon.campaign.title}
+            onDone={() => {
+              closeSheet();
+              setTab("processing");
+            }}
+          />
+        )}
+      </BottomSheet>
     </PageContainer>
   );
 }

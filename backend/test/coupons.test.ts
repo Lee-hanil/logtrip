@@ -3,146 +3,14 @@ import { after, beforeEach, describe, it } from "node:test";
 import request from "supertest";
 import type { Hex } from "viem";
 
-import { createApp } from "../src/app.js";
-import { createSession } from "../src/services/auth.js";
 import { footprintBalance, footprintHeld } from "../src/services/checkin.js";
-import {
-  merchantIdOf,
-  type CouponChain,
-  type CreateCampaignArgs,
-  type ReceiptState,
-  type SendResult,
-} from "../src/services/couponChain.js";
-import { confirmClaim, processCouponQueue, refundClaim } from "../src/services/coupons.js";
+import { merchantIdOf, type CouponChain } from "../src/services/couponChain.js";
+import { confirmClaim, refundClaim } from "../src/services/coupons.js";
 import { DevGrantError, findUserByEmailOrId, grantDevFootprints } from "../src/services/devGrant.js";
-import type { Role } from "../src/generated/prisma/client.js";
 import { addPlace, resetPlaces, resetUsers, testDb } from "./helpers/testDb.js";
+import { DAY, NOW, claim, earn, fakeChain, liveCampaign, makeMerchant, makeUser, run, setup } from "./helpers/coupons.js";
 
 after(() => testDb.$disconnect());
-
-const NOW = Date.parse("2026-10-14T03:00:00Z");
-const DAY = 24 * 60 * 60 * 1000;
-
-// ── 가짜 체인 (실제 네트워크 호출 없음) ──
-function fakeChain() {
-  const state = {
-    used: new Set<string>(),
-    created: new Set<string>(),
-    receipts: new Map<string, ReceiptState>(),
-    // 다음 호출 결과를 강제로 정함 (없으면 정상 동작)
-    nextIssue: [] as SendResult[],
-    nextCreate: [] as SendResult[],
-    receiptMode: "success" as ReceiptState,
-    issueCalls: [] as { to: string; tokenId: bigint; opId: Hex }[],
-    createCalls: [] as CreateCampaignArgs[],
-    seq: 0,
-  };
-  const hash = () => `0x${(++state.seq).toString(16).padStart(64, "0")}` as Hex;
-  const chain: CouponChain = {
-    minterAddress: "0x000000000000000000000000000000000000beef",
-    async createCampaign(args) {
-      state.createCalls.push(args);
-      const forced = state.nextCreate.shift();
-      if (forced) return forced;
-      if (state.created.has(String(args.tokenId))) return { ok: false, kind: "revert", error: "CampaignExists" };
-      state.created.add(String(args.tokenId));
-      const h = hash();
-      state.receipts.set(h, "success");
-      return { ok: true, txHash: h };
-    },
-    async issue(to, tokenId, opId) {
-      state.issueCalls.push({ to, tokenId, opId });
-      const forced = state.nextIssue.shift();
-      if (forced) return forced;
-      if (state.used.has(opId)) return { ok: false, kind: "revert", error: "OperationAlreadyUsed" };
-      state.used.add(opId);
-      const h = hash();
-      state.receipts.set(h, state.receiptMode);
-      return { ok: true, txHash: h };
-    },
-    async receipt(txHash) {
-      return state.receipts.get(txHash) ?? "pending";
-    },
-    async isOperationUsed(opId) {
-      return state.used.has(opId);
-    },
-    async campaignExists(tokenId) {
-      return state.created.has(String(tokenId));
-    },
-    async minterBalance() {
-      return 10n ** 17n;
-    },
-  };
-  return { chain, state };
-}
-
-function setup(options: { couponEnabled?: boolean; masterCount?: number } = {}) {
-  const kicks = { count: 0 };
-  const app = createApp(
-    { regionMasterCount: options.masterCount ?? 10, claimRateLimit: { windowMs: 60_000, limit: 1000 } },
-    { db: testDb, now: () => NOW, couponQueue: options.couponEnabled === false ? undefined : { kick: () => void kicks.count++ } }
-  );
-  return { app, kicks };
-}
-
-let seq = 0;
-async function makeUser(role: Role = "traveler", nickname = "여행자") {
-  seq += 1;
-  const user = await testDb.user.create({
-    data: {
-      provider: role === "admin" ? "google" : "kakao",
-      providerUserId: `c${seq}`,
-      nickname,
-      role,
-      walletAddress: `0x${seq.toString(16).padStart(40, "0")}`,
-      encryptedKey: "v1:secret",
-    },
-  });
-  const { token } = await createSession(testDb, user.id, NOW);
-  return { id: user.id, cookie: `lt_session=${token}`, wallet: user.walletAddress! };
-}
-
-async function earn(userId: number, amount: number) {
-  for (let i = 0; i < amount; i++) await testDb.footprintLedger.create({ data: { userId, kind: "earn", amount: 1 } });
-}
-
-async function makeMerchant(status: "pending" | "approved" = "approved") {
-  const owner = await makeUser(status === "approved" ? "merchant" : "traveler", "사장님");
-  const merchant = await testDb.merchant.create({
-    data: { ownerId: owner.id, name: "바다카페", category: "cafe", address: "부산 해운대구 해변로 1", phone: "051-123-4567", status },
-  });
-  return { owner, merchant };
-}
-
-// 온체인 생성까지 끝난(created) 캠페인
-async function liveCampaign(fields: { tier?: "LIGHT" | "MEAL" | "STAY" | "SPECIAL"; cost?: number; supply?: number; condition?: object } = {}) {
-  const { merchant } = await makeMerchant();
-  const created = await testDb.campaign.create({
-    data: {
-      merchantId: merchant.id,
-      title: "아메리카노 한 잔",
-      benefit: "아메리카노 무료",
-      tier: fields.tier ?? "MEAL",
-      footprintCost: fields.cost ?? 6,
-      condition: fields.condition,
-      totalSupply: fields.supply ?? 10,
-      remaining: fields.supply ?? 10,
-      startsAt: new Date(NOW - DAY),
-      endsAt: new Date(NOW + 10 * DAY),
-      redeemEndsAt: new Date(NOW + 30 * DAY),
-      status: "approved",
-      chainStatus: "created",
-    },
-  });
-  return testDb.campaign.update({ where: { id: created.id }, data: { tokenId: created.id } });
-}
-
-function claim(app: ReturnType<typeof setup>["app"], cookie: string, campaignId: number, key: string) {
-  return request(app).post("/coupons/claim").set("Cookie", cookie).set("Idempotency-Key", key).send({ campaignId });
-}
-
-const run = (chain: CouponChain, nowMs = NOW) =>
-  processCouponQueue(testDb, chain, { nowMs, retryDelayMs: 0, receiptTimeoutMs: 1, staleSubmittedMs: 60_000 });
 
 beforeEach(async () => {
   await resetUsers();
