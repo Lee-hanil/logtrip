@@ -157,9 +157,14 @@ model Place {
   // v2 locations.json id. v2 체크인 연결용이며 7단계에서 제거
   legacyLocationId  Int?      @unique @map("legacy_location_id")
   tourapiModifiedAt String?   @map("tourapi_modified_at")
+  // TourAPI 분류 체계 (lclsSystm1~3). 대표 명소 판정은 lclsSystm3 기준 (data/featured-categories.json)
+  lclsSystm1        String?   @map("lcls_systm1")
+  lclsSystm2        String?   @map("lcls_systm2")
+  lclsSystm3        String?   @map("lcls_systm3")
   // 수집 기준에서 빠진 장소는 지우지 않고 숨김 (도장 기록 보존). 지도·지역 개수·새 체크인에서 빠짐
   hidden            Boolean   @default(false)
   // no_image: 대표 이미지 없는 관광지·문화시설 (사진 인증 기준 이미지가 없음)
+  // not_featured: 대표 명소 분류도 필수 명소도 아님
   hiddenReason      String?   @map("hidden_reason")
   syncedAt          DateTime  @map("synced_at")
   createdAt         DateTime  @default(now()) @map("created_at")

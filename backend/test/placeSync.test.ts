@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, describe, it } from "node:test";
 
+import { applyFeaturedRule, loadFeaturedRules, notFeaturedReason, type FeaturedRules } from "../src/services/featured.js";
 import { linkLegacyLocations, nameSimilarity } from "../src/services/legacyLink.js";
+import { getRegionMastery } from "../src/services/passport.js";
 import {
   estimateSync,
   hidePlacesWithoutImage,
@@ -342,6 +344,92 @@ describe("전국 수집 기준: 문화시설, 이미지, 숨김, 재개", () => 
     );
     assert.equal(await testDb.place.count(), 0);
     assert.equal(await testDb.syncRun.count(), 0);
+  });
+});
+
+describe("대표 명소 기준 (분류 화이트리스트 + 필수 명소)", () => {
+  // 테스트 기준: 고궁(HS010100)만 화이트리스트, 필수 명소는 contentId 900
+  const RULES: FeaturedRules = { categories: new Set(["HS010100"]), places: new Set(["900"]) };
+
+  beforeEach(async () => {
+    await resetUsers();
+    await resetPlaces();
+  });
+
+  it("설정 파일: 분류 33개, 필수 명소 117곳 (불국사 포함)", () => {
+    const rules = loadFeaturedRules();
+    assert.equal(rules.categories.size, 33);
+    assert.equal(rules.places.size, 117);
+    assert.ok(rules.categories.has("HS010100"));
+    assert.ok(!rules.categories.has("HS030100")); // 종교성지>불교는 화이트리스트 밖
+    assert.ok(rules.places.has("126166")); // 경주 불국사
+  });
+
+  it("판정: 화이트리스트 안은 보임, 밖은 not_featured, 필수 명소는 분류 상관없이 보임, 축제·분류 모름은 숨기지 않음", () => {
+    const at = (tourapiId: string, lclsSystm3: string | null, type = "attraction") => notFeaturedReason({ tourapiId, lclsSystm3, type }, RULES);
+    assert.equal(at("1", "HS010100"), null);
+    assert.equal(at("2", "HS030100"), "not_featured");
+    assert.equal(at("900", "HS030100"), null);
+    assert.equal(at("3", "HS030100", "festival"), null);
+    assert.equal(at("4", null), null);
+  });
+
+  it("수집: 기준 밖은 숨긴 채 저장, 필수 명소는 분류·이미지와 상관없이 보임, 이미지 없는 일반 장소는 제외", async () => {
+    const items = [
+      item(1, { lclsSystm3: "HS010100" }),
+      item(2, { lclsSystm3: "HS030100" }),
+      item(900, { lclsSystm3: "HS030100", firstimage: "" }),
+      item(3, { lclsSystm3: "HS010100", firstimage: "" }),
+    ];
+    const result = await syncPlaces({
+      db: testDb,
+      fetchPage: fakeFetch(items).fetchPage,
+      target: "attraction",
+      pageSize: 10,
+      delayMs: 0,
+      nowMs: NOW,
+      featured: RULES,
+    });
+    assert.deepEqual(result.skipped, { no_image: 1 });
+    const rows = await testDb.place.findMany({ orderBy: { tourapiId: "asc" }, select: { tourapiId: true, hidden: true, hiddenReason: true, lclsSystm3: true, imageUrl: true } });
+    assert.deepEqual(
+      rows.map((r) => [r.tourapiId, r.hidden, r.hiddenReason, r.lclsSystm3]),
+      [["1", false, null, "HS010100"], ["2", true, "not_featured", "HS030100"], ["900", false, null, "HS030100"]]
+    );
+    assert.equal(rows.find((r) => r.tourapiId === "900")!.imageUrl, null);
+  });
+
+  it("다시 적용: 기준 밖 기존 장소 숨김(도장 유지), 기준이 바뀌면 다시 보임, 필수 명소는 no_image 숨김도 풀림, 분류 모름은 그대로", async () => {
+    const temple = await addPlace({ name: "작은 절", lat: 37.5, lng: 127, lclsSystm3: "HS030100", imageUrl: "https://tong.visitkorea.or.kr/a.jpg" });
+    await addPlace({ name: "고궁", lat: 37.5, lng: 127, lclsSystm3: "HS010100", imageUrl: "https://tong.visitkorea.or.kr/a.jpg" });
+    await addPlace({ name: "분류 모름", lat: 37.5, lng: 127, lclsSystm3: null, imageUrl: "https://tong.visitkorea.or.kr/a.jpg" });
+    const famous = await addPlace({ name: "필수 명소", lat: 37.5, lng: 127, tourapiId: "900", lclsSystm3: "HS030100", hidden: true });
+    const user = await testDb.user.create({ data: { provider: "kakao", providerUserId: "k1", nickname: "여행자" } });
+    await testDb.stamp.create({ data: { userId: user.id, placeId: temple.id, kstDate: new Date("2026-10-12T00:00:00Z"), distanceMeter: 5, memo: "" } });
+
+    const first = await applyFeaturedRule(testDb, RULES);
+    assert.deepEqual(first, { hidden: 1, shown: 1, unknownCategory: 1 });
+    const state = async (id: number) => (await testDb.place.findUniqueOrThrow({ where: { id } })).hiddenReason;
+    assert.equal(await state(temple.id), "not_featured");
+    assert.equal(await state(famous.id), null);
+    assert.equal(await testDb.stamp.count({ where: { placeId: temple.id } }), 1);
+    assert.deepEqual(await applyFeaturedRule(testDb, RULES), { hidden: 0, shown: 0, unknownCategory: 1 });
+
+    // 불교를 화이트리스트에 넣으면 다시 보임
+    const widened = await applyFeaturedRule(testDb, { categories: new Set(["HS010100", "HS030100"]), places: RULES.places });
+    assert.equal(widened.shown, 1);
+    assert.equal(await state(temple.id), null);
+  });
+
+  it("숨긴 뒤 지역 마스터 목표 수는 보이는 장소 기준 (N=10, 장소가 적으면 전부)", async () => {
+    for (let i = 0; i < 4; i++) await addPlace({ name: `고궁${i}`, lat: 33.4, lng: 126.5, regionCode: "50", lclsSystm3: "HS010100" });
+    for (let i = 0; i < 20; i++) await addPlace({ name: `절${i}`, lat: 33.4, lng: 126.5, regionCode: "50", lclsSystm3: "HS030100" });
+    const user = await testDb.user.create({ data: { provider: "kakao", providerUserId: "k2", nickname: "여행자" } });
+    const before = (await getRegionMastery(testDb, user.id, 10)).find((r) => r.code === "50")!;
+    assert.equal(before.target, 10);
+    await applyFeaturedRule(testDb, RULES);
+    const after = (await getRegionMastery(testDb, user.id, 10)).find((r) => r.code === "50")!;
+    assert.equal(after.target, 4);
   });
 });
 

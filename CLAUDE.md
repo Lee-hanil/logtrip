@@ -81,6 +81,7 @@ npx prisma generate    # regenerate src/generated/prisma (gitignored; postinstal
 npm run sync:tourapi -- --dry-run   # estimate counts + API calls first (about 48 calls, no DB writes)
 npm run sync:tourapi   # TourAPI → places. --region 11, --kind attraction|culture|festival, --max-calls 900 (split across days), --refresh, --page-size, --delay, --no-link
 npm run link:legacy    # re-link v2 locations.json to places (no TourAPI calls)
+npm run places:featured   # re-apply the featured-place rule from stored categories after editing data/featured-*.json (no TourAPI calls)
 npm run photo:score -- --photo ./a.jpg --place 123   # print CLIP similarity + screen score (downloads the model once; for tuning thresholds)
 ```
 Postgres CLI tools are at `/opt/homebrew/opt/postgresql@16/bin` if not on PATH.
@@ -102,6 +103,12 @@ npx next build --no-lint   # plain `npm run build` also runs ESLint, which we do
     - Other skip reasons are `no_coords`, `unknown_region`, `no_period`, and `invalid`.
     - `arrange` cannot filter by image in KorService2 (checked: D and R return the same count), so image filtering happens on our side.
   - Hiding: places are never deleted. An existing place that now fails the image rule gets `hidden=true`, `hidden_reason='no_image'` (`hidePlacesWithoutImage` runs at the start of every sync). It is unhidden when it qualifies again.
+  - Featured places ("대표 명소", config files, not code):
+    - `data/featured-categories.json` is a whitelist of 33 `lclsSystm3` codes (option B: palaces, fortresses, museums, landmarks, theme parks, national/provincial parks, beaches, islands, waterfalls, caves, and so on).
+    - `data/featured-places.json` holds 117 must-include contentIds (famous temples, cathedrals, Han River parks, villages, mountains, and so on). Must-include places win over both the category rule and the image rule.
+    - Other attractions and culture facilities are stored but hidden with `hidden_reason='not_featured'`. Places with an unknown category are never hidden. Festivals are always included.
+    - `services/featured.ts`: `notFeaturedReason` is applied on every upsert, and `applyFeaturedRule` runs at the end of a full sync and from `npm run places:featured`.
+    - `places.lcls_systm1..3` hold TourAPI's category codes. `cat1..3` come back empty from KorService2.
   - Hidden places are left out of `/places`, `/regions` counts, and the mastery target. Check-in returns 403 `PLACE_HIDDEN`. Detail, feed, and passport still show them.
   - Runs are per (target, 시·도). `sync_runs` stores `content_type_id`, the skip counts by reason, and the hidden count. A unit finished in the last 7 days is skipped unless `--refresh` is passed. `--max-calls` stops cleanly and the next run resumes.
   - The daily limit is 1,000 calls (development account, data.go.kr page). A full nationwide run needs about 67 calls at page size 500.
@@ -234,6 +241,7 @@ There is no human review queue; every decision is automatic (design §4).
   - Module: `ignition/modules/LogTripCoupon.ts` (parameters `admin`, `minter`, `redeemer`, `uri`).
   - Script: `scripts/deploy-coupon.ts`, deployment ID `base-sepolia-coupon-v1`, production build profile. It derives the role addresses with `scripts/lib/roleKeys.ts` (keystore `BASE_SEPOLIA_ADMIN_KEY`; `backend/.env` `MINTER_PRIVATE_KEY`, `REDEEMER_PRIVATE_KEY`; it prints addresses only), checks that the deployer is ADMIN, asks for y, deploys, verifies the roles, and exports.
   - Export: `scripts/lib/couponDeployment.ts` writes `shared/LogTripCoupon.json` (address, abi, chainId, deployBlock, roles) and `LogTripCoupon.abi.json`.
+- **Popularity data (not used yet):** the 한국관광공사 "중심 관광지 정보" API (`LocgoHubTarService1`, Tmap-based top 100 per 시·군·구) could later add popular places outside the whitelist. Our key is not registered for it (`SERVICE_KEY_IS_NOT_REGISTERED`). Apply for it on data.go.kr first, then check whether responses carry a contentId or coordinates before designing the link.
 - **Notes for step 5 (backend):**
   - The DB `campaigns` row needs a numeric token ID equal to the on-chain campaign id. The backend picks it (use the DB campaign id) and passes it to `createCampaign`. `CampaignExists` on retry means the campaign was already created.
   - On a retry, `OperationAlreadyUsed(opId)` from `issue`/`swap`/`redeem` means the operation was already processed. Treat it as success: confirm from the earlier tx receipt or the `CouponIssued`/`CouponSwapped`/`CouponRedeemed` event. Never resend it under a new id.

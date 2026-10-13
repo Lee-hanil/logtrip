@@ -20,6 +20,10 @@ export interface TourApiItem {
   lDongRegnCd?: string; // 법정동 시·도 코드
   lDongSignguCd?: string;
   modifiedtime?: string;
+  // 분류 체계 (cat1~3은 비어 있고 이것만 채워져 옴)
+  lclsSystm1?: string;
+  lclsSystm2?: string;
+  lclsSystm3?: string;
   eventstartdate?: string; // YYYYMMDD (searchFestival2)
   eventenddate?: string;
 }

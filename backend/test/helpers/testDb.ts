@@ -35,11 +35,13 @@ export async function addPlace(fields: {
   imageUrl?: string | null;
   legacyLocationId?: number;
   hidden?: boolean;
+  lclsSystm3?: string | null;
+  tourapiId?: string;
 }) {
   seq += 1;
   return testDb.place.create({
     data: {
-      tourapiId: `t${seq}`,
+      tourapiId: fields.tourapiId ?? `t${seq}`,
       contentTypeId: fields.type === "festival" ? 15 : 12,
       type: fields.type ?? "attraction",
       name: fields.name,
@@ -51,6 +53,7 @@ export async function addPlace(fields: {
       eventStart: fields.eventStart ? new Date(`${fields.eventStart}T00:00:00Z`) : null,
       eventEnd: fields.eventEnd ? new Date(`${fields.eventEnd}T00:00:00Z`) : null,
       legacyLocationId: fields.legacyLocationId ?? null,
+      lclsSystm3: fields.lclsSystm3 ?? null,
       hidden: fields.hidden ?? false,
       hiddenReason: fields.hidden ? "no_image" : null,
       syncedAt: new Date(),

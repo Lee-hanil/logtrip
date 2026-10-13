@@ -1,5 +1,6 @@
 import type { Db } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
+import { loadFeaturedRules, notFeaturedReason, type FeaturedRules } from "./featured.js";
 import { DEFAULT_RADIUS_METER, kstDate, type PlaceKind } from "./places.js";
 import { sleep, type FetchPageFn, type TourApiItem } from "./tourapi.js";
 
@@ -54,15 +55,23 @@ export interface PlaceFields {
   eventStart: Date | null;
   eventEnd: Date | null;
   tourapiModifiedAt: string | null;
+  lclsSystm1: string | null;
+  lclsSystm2: string | null;
+  lclsSystm3: string | null;
 }
 
 export type MapResult = { row: PlaceFields } | { skip: SkipReason; tourapiId: string | null };
 
 /**
  * TourAPI item → places 행, 또는 제외 사유.
- * 관광지·문화시설은 대표 이미지가 있어야 함 (사진 인증 기준 이미지). 축제는 이미지가 없어도 받음.
+ * 관광지·문화시설은 대표 이미지가 있어야 함 (사진 인증 기준 이미지). 축제와 필수 명소(featuredIds)는 이미지가 없어도 받음.
  */
-export function mapTourApiItem(item: TourApiItem, kind: PlaceKind, regionCodes: Set<string>): MapResult {
+export function mapTourApiItem(
+  item: TourApiItem,
+  kind: PlaceKind,
+  regionCodes: Set<string>,
+  featuredIds: Set<string> = new Set()
+): MapResult {
   const tourapiId = item.contentid?.trim() || null;
   const name = item.title?.trim();
   if (!tourapiId || !name) return { skip: "invalid", tourapiId };
@@ -80,7 +89,7 @@ export function mapTourApiItem(item: TourApiItem, kind: PlaceKind, regionCodes: 
   if (kind === "festival" && (!eventStart || !eventEnd)) return { skip: "no_period", tourapiId };
 
   const imageUrl = toHttps(item.firstimage);
-  if (kind === "attraction" && !imageUrl) return { skip: "no_image", tourapiId };
+  if (kind === "attraction" && !imageUrl && !featuredIds.has(tourapiId)) return { skip: "no_image", tourapiId };
 
   const address = [item.addr1, item.addr2].map((v) => v?.trim()).filter(Boolean).join(" ");
   return {
@@ -100,21 +109,29 @@ export function mapTourApiItem(item: TourApiItem, kind: PlaceKind, regionCodes: 
       eventStart,
       eventEnd,
       tourapiModifiedAt: item.modifiedtime?.trim() || null,
+      lclsSystm1: item.lclsSystm1?.trim() || null,
+      lclsSystm2: item.lclsSystm2?.trim() || null,
+      lclsSystm3: item.lclsSystm3?.trim() || null,
     },
   };
 }
 
-export async function upsertPlaces(db: Db, rows: PlaceFields[], syncedAt: Date) {
+/**
+ * 저장하면서 대표 명소 기준도 적용: 기준 밖 관광지·문화시설은 숨긴 채로 넣음(not_featured), 기준 안이면 보이게.
+ * 반경, 지역 마스터 기준, v2 연결은 수집이 덮어쓰지 않음.
+ */
+export async function upsertPlaces(db: Db, rows: PlaceFields[], syncedAt: Date, rules: FeaturedRules = loadFeaturedRules()) {
   if (rows.length === 0) return;
   await db.$transaction(
-    rows.map((row) =>
-      db.place.upsert({
+    rows.map((row) => {
+      const hiddenReason = notFeaturedReason(row, rules);
+      const visibility = { hidden: hiddenReason !== null, hiddenReason };
+      return db.place.upsert({
         where: { tourapiId: row.tourapiId },
-        // 반경, 지역 마스터 기준, v2 연결은 수집이 덮어쓰지 않음. 기준에 맞으면 다시 보이게
-        create: { ...row, radiusMeter: DEFAULT_RADIUS_METER[row.type], syncedAt },
-        update: { ...row, syncedAt, hidden: false, hiddenReason: null },
-      })
-    )
+        create: { ...row, ...visibility, radiusMeter: DEFAULT_RADIUS_METER[row.type], syncedAt },
+        update: { ...row, ...visibility, syncedAt },
+      });
+    })
   );
 }
 
@@ -128,10 +145,10 @@ async function hideSkipped(db: Db, tourapiIds: string[]): Promise<number> {
   return result.count;
 }
 
-/** 대표 이미지 없는 관광지·문화시설을 숨김 (1단계에서 이미지 기준 없이 받은 장소 정리). 숨긴 수 */
-export async function hidePlacesWithoutImage(db: Db): Promise<number> {
+/** 대표 이미지 없는 관광지·문화시설을 숨김 (1단계에서 이미지 기준 없이 받은 장소 정리). 필수 명소는 제외. 숨긴 수 */
+export async function hidePlacesWithoutImage(db: Db, featuredIds: Set<string> = new Set()): Promise<number> {
   const result = await db.place.updateMany({
-    where: { type: "attraction", imageUrl: null, hidden: false },
+    where: { type: "attraction", imageUrl: null, hidden: false, tourapiId: { notIn: [...featuredIds] } },
     data: { hidden: true, hiddenReason: "no_image" },
   });
   return result.count;
@@ -169,6 +186,8 @@ export interface SyncOptions {
   log?: (message: string) => void;
   // 페이지를 받기 전마다 부름. false면 거기서 멈춤(running으로 남아 다음 실행이 이어 받음)
   beforeCall?: () => boolean;
+  // 대표 명소 기준 (없으면 data/ 설정 파일)
+  featured?: FeaturedRules;
 }
 
 export interface SyncResult {
@@ -196,6 +215,7 @@ export async function syncPlaces({
   nowMs,
   log = () => {},
   beforeCall = () => true,
+  featured = loadFeaturedRules(),
 }: SyncOptions): Promise<SyncResult> {
   const { kind, contentTypeId, label } = SYNC_TARGETS[target];
   const regionCodes = new Set((await db.region.findMany({ select: { code: true } })).map((r) => r.code));
@@ -235,7 +255,7 @@ export async function syncPlaces({
       const pageSkips: SkipCounts = {};
       const noImageIds: string[] = [];
       for (const item of result.items) {
-        const mapped = mapTourApiItem(item, kind, regionCodes);
+        const mapped = mapTourApiItem(item, kind, regionCodes, featured.places);
         if ("row" in mapped) {
           rows.push(mapped.row);
         } else {
@@ -243,7 +263,7 @@ export async function syncPlaces({
           if (mapped.skip === "no_image" && mapped.tourapiId) noImageIds.push(mapped.tourapiId);
         }
       }
-      await upsertPlaces(db, rows, new Date(nowMs));
+      await upsertPlaces(db, rows, new Date(nowMs), featured);
       const pageHidden = await hideSkipped(db, noImageIds);
       pages += 1;
       upserted += rows.length;
@@ -315,7 +335,9 @@ export async function estimateSync({
   sampleSize,
   nowMs,
   delayMs,
+  featured = loadFeaturedRules(),
 }: {
+  featured?: FeaturedRules;
   fetchPage: FetchPageFn;
   targets: SyncTargetKey[];
   regionCodes: string[];
@@ -335,7 +357,7 @@ export async function estimateSync({
       sampleCalls += 1;
       const sampleSkipped: SkipCounts = {};
       for (const item of result.items) {
-        const mapped = mapTourApiItem(item, SYNC_TARGETS[target].kind, known);
+        const mapped = mapTourApiItem(item, SYNC_TARGETS[target].kind, known, featured.places);
         if ("skip" in mapped) sampleSkipped[mapped.skip] = (sampleSkipped[mapped.skip] ?? 0) + 1;
       }
       const sampled = result.items.length;

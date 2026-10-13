@@ -8,13 +8,15 @@
 //   옵션: --page-size 500 --delay 1000(ms) --refresh(최근 7일 안에 끝난 단위도 다시) --no-link(v2 명소 연결 생략)
 //
 // 기준: 관광지·문화시설은 대표 이미지가 있어야 저장(없으면 제외, 이미 있던 장소는 숨김). 축제는 이미지 없어도 저장.
-// 좌표 없는 항목은 제외. 같은 contentid는 갱신(upsert). 도장이 걸린 장소는 지우지 않음.
+// 대표 명소 기준(data/featured-categories.json, data/featured-places.json) 밖이면 숨긴 채로 저장(not_featured).
+// 필수 명소는 분류·이미지와 상관없이 보임. 좌표 없는 항목은 제외. 같은 contentid는 갱신(upsert). 도장이 걸린 장소는 지우지 않음.
 
 import { parseArgs } from "node:util";
 
 import { config } from "../src/config.js";
 import { loadData } from "../src/data.js";
 import { createDb } from "../src/db.js";
+import { applyFeaturedRule, loadFeaturedRules } from "../src/services/featured.js";
 import { linkLegacyLocations } from "../src/services/legacyLink.js";
 import {
   SYNC_TARGETS,
@@ -86,6 +88,7 @@ const fetchPage = (async (operation, params) => {
   return client(operation, params);
 }) as FetchPageFn;
 
+const featured = loadFeaturedRules();
 const seeds = readRegionSeeds();
 const regionName = new Map(seeds.map((s) => [s.code, s.shortName]));
 if (values.region && !regionName.has(values.region)) {
@@ -107,6 +110,7 @@ async function dryRun() {
     sampleSize,
     nowMs: Date.now(),
     delayMs,
+    featured,
   });
 
   const header = ["시·도".padEnd(6), ...targets.map((t) => pad(`${SYNC_TARGETS[t].label}(저장/전체)`, 18)), pad("호출", 6)];
@@ -161,7 +165,7 @@ async function run() {
     console.log(`지역 ${upserted.length}곳 갱신`);
 
     // 2. 1단계에서 이미지 기준 없이 받은 장소 정리 (지우지 않고 숨김)
-    const hiddenOld = await hidePlacesWithoutImage(db);
+    const hiddenOld = await hidePlacesWithoutImage(db, featured.places);
     if (hiddenOld > 0) console.log(`대표 이미지 없는 기존 관광지 ${hiddenOld}곳을 숨겼어요 (도장 기록은 그대로).`);
 
     // 3. 대상 × 시·도
@@ -185,6 +189,7 @@ async function run() {
           nowMs: Date.now(),
           log: (message) => console.log(message),
           beforeCall: () => calls < maxCalls,
+          featured,
         });
         lines.push({
           target,
@@ -214,6 +219,12 @@ async function run() {
         );
       }
     }
+    // 대표 명소 기준을 저장된 분류로 한 번 더 적용 (수집하지 않은 단위·예전 행까지)
+    if (!stopped) {
+      const applied = await applyFeaturedRule(db, featured);
+      console.log(`\n대표 명소 기준: 숨김 ${applied.hidden}, 다시 보임 ${applied.shown}, 분류 모름 ${applied.unknownCategory}`);
+    }
+
     const byRegion = await db.$queryRaw<{ region_code: string; content_type_id: number; visible: bigint; hidden: bigint }[]>`
       SELECT region_code, content_type_id,
         count(*) FILTER (WHERE NOT hidden) AS visible, count(*) FILTER (WHERE hidden) AS hidden

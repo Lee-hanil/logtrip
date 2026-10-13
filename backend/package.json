@@ -14,7 +14,8 @@
     "sync:tourapi": "tsx scripts/sync-tourapi.ts",
     "link:legacy": "tsx scripts/link-legacy.ts",
     "verify:locations": "tsx scripts/verify-locations.ts",
-    "photo:score": "tsx scripts/photo-score.ts"
+    "photo:score": "tsx scripts/photo-score.ts",
+    "places:featured": "tsx scripts/apply-featured.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.0",
