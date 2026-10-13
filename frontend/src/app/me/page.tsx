@@ -69,6 +69,11 @@ export default function MePage() {
             <p className="text-sm font-semibold text-ink">{merchant.name}</p>
             <p className="text-sm text-ink">{MERCHANT_STATUS_TEXT[merchant.status].title}</p>
             <p className="text-sm text-muted">{MERCHANT_STATUS_TEXT[merchant.status].body}</p>
+            {merchant.status === "approved" && (
+              <Link href="/merchant/campaigns" className="inline-flex items-center h-11 px-5 rounded-btn bg-ink text-white text-sm font-extrabold">
+                내 캠페인
+              </Link>
+            )}
             {merchant.status === "rejected" && (
               <Link href="/merchant/apply" className="inline-flex items-center h-11 px-5 rounded-btn bg-ink text-white text-sm font-extrabold">
                 다시 신청하기

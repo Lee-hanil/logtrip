@@ -20,6 +20,20 @@ function RoleBadge({ role }: { role: SessionUser["role"] }) {
   );
 }
 
+// 역할별 메뉴: 모두 쿠폰함, 승인된 가게는 내 캠페인, 운영자는 승인 화면과 사진 인증 기록
+function menuLinks(user: SessionUser): { href: string; label: string }[] {
+  const links = [{ href: "/coupons", label: "쿠폰함" }];
+  if (user.merchant?.status === "approved") links.push({ href: "/merchant/campaigns", label: "내 캠페인" });
+  if (user.role === "admin") {
+    links.push(
+      { href: "/admin/merchants", label: "가게 승인" },
+      { href: "/admin/campaigns", label: "캠페인 승인" },
+      { href: "/admin/verifications", label: "사진 인증 기록" }
+    );
+  }
+  return links;
+}
+
 /**
  * 계정 칩: 눌러도 바로 로그아웃하지 않고 메뉴를 열어 "내 정보"·"로그아웃"(운영자는 "사진 인증 기록"도)을 고르게 합니다.
  */
@@ -74,16 +88,17 @@ function AccountMenu({ user }: { user: SessionUser }) {
           >
             내 정보
           </Link>
-          {user.role === "admin" && (
+          {menuLinks(user).map((link) => (
             <Link
-              href="/admin/verifications"
+              key={link.href}
+              href={link.href}
               role="menuitem"
               onClick={() => setOpen(false)}
               className="flex items-center h-10 px-3 rounded-btn text-sm font-semibold text-ink hover:bg-bg"
             >
-              사진 인증 기록
+              {link.label}
             </Link>
-          )}
+          ))}
           <button
             type="button"
             role="menuitem"

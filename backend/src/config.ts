@@ -18,6 +18,24 @@ if (fs.existsSync(localEnvPath)) {
   dotenv.config();
 }
 
+// shared/LogTripCoupon.json: 쿠폰 컨트랙트 주소·ABI·chainId의 단일 기준 (contracts의 npm run export:coupon이 생성)
+export interface CouponDeployment {
+  address: `0x${string}`;
+  chainId: number;
+  deployBlock: number;
+  abi: unknown[];
+}
+
+function readCouponDeployment(): CouponDeployment | null {
+  try {
+    const shared = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../shared/LogTripCoupon.json"), "utf-8"));
+    if (typeof shared.address !== "string" || typeof shared.chainId !== "number" || !Array.isArray(shared.abi)) return null;
+    return { address: shared.address, chainId: shared.chainId, deployBlock: Number(shared.deployBlock ?? 0), abi: shared.abi };
+  } catch {
+    return null;
+  }
+}
+
 // 양의 정수 환경변수만 쓰고, 비었거나 잘못된 값이면 기본값
 function positiveIntEnv(name: string, fallback: number): number {
   const value = Number(process.env[name]);
@@ -77,4 +95,21 @@ export const config = {
   // 분석 실패(발자국 보류) 자동 재검사 간격과 최대 횟수
   photoRecheckIntervalMs: positiveIntEnv("PHOTO_RECHECK_INTERVAL_MS", 5 * 60 * 1000),
   photoRecheckMax: positiveIntEnv("PHOTO_RECHECK_MAX", 5),
+  // 쿠폰 (설계 5장). 컨트랙트는 shared/LogTripCoupon.json, 트랜잭션은 MINTER 키가 보냄. 키는 절대 출력하지 않음
+  couponDeployment: readCouponDeployment(),
+  baseSepoliaRpcUrl: process.env.BASE_SEPOLIA_RPC_URL || "",
+  minterPrivateKey: process.env.MINTER_PRIVATE_KEY || "",
+  // 등급별 필요 발자국 (SPECIAL은 캠페인별)
+  couponCost: {
+    LIGHT: positiveIntEnv("COUPON_COST_LIGHT", 3),
+    MEAL: positiveIntEnv("COUPON_COST_MEAL", 6),
+    STAY: positiveIntEnv("COUPON_COST_STAY", 12),
+  },
+  // MINTER 지갑 잔액이 이보다 적으면 시작 점검에서 경고 (ETH)
+  minterMinBalanceEth: Number(process.env.MINTER_MIN_BALANCE_ETH) > 0 ? Number(process.env.MINTER_MIN_BALANCE_ETH) : 0.002,
+  // 쿠폰 받기 사용자별 rate limit: 기본 10분에 10회
+  claimRateLimit: {
+    windowMs: positiveIntEnv("CLAIM_RATE_LIMIT_WINDOW_MS", 10 * 60 * 1000),
+    limit: positiveIntEnv("CLAIM_RATE_LIMIT_MAX", 10),
+  },
 };

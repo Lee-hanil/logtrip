@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, Gift, Map as MapIcon } from "lucide-react";
+import { BookOpen, Map as MapIcon, Ticket } from "lucide-react";
 
 const TABS = [
   { href: "/", label: "지도", icon: MapIcon, isActive: (p: string) => p === "/" || p.startsWith("/check-in") },
   { href: "/passport", label: "내 여권", icon: BookOpen, isActive: (p: string) => p.startsWith("/passport") },
-  { href: "/benefits", label: "혜택", icon: Gift, isActive: (p: string) => p.startsWith("/benefits") },
+  { href: "/coupons/shop", label: "쿠폰", icon: Ticket, isActive: (p: string) => p.startsWith("/coupons") || p.startsWith("/benefits") },
 ] as const;
 
 /**

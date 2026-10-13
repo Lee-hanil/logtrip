@@ -6,7 +6,7 @@ LogTrip v3: a travel sticker book where GPS + in-app-camera check-ins earn **sta
 
 **`docs/v3-design.md` is the source of truth for features.** If this file and the design disagree, the design wins; point out the mismatch.
 
-**Migration status:** steps 1, 2, 3a, 3b, and 4 are done (DB places, login and server wallets, DB stamps and footprints, automatic photo checks, the `LogTripCoupon` contract and its deploy tooling). MetaMask/wagmi and the on-chain check-in are gone. Coupons (steps 4–5) and the stamp proof (step 6) are not built yet. The "What is left of v2" section lists what remains; update it as each step lands.
+**Migration status:** steps 1, 2, 3a, 3b, 4, and 5a are done (DB places, login and server wallets, DB stamps and footprints, automatic photo checks, the `LogTripCoupon` contract on Base Sepolia, merchant/campaign approval and coupon claiming). Next is 5b: swap, QR redeem, and merchant scan. MetaMask/wagmi and the on-chain check-in are gone. Coupons (steps 4–5) and the stamp proof (step 6) are not built yet. The "What is left of v2" section lists what remains; update it as each step lands.
 
 **Decisions:**
 - DB: local PostgreSQL installed with Homebrew, two databases: `logtrip_dev` and `logtrip_test`. No pg-mem. Schema and migrations with Prisma.
@@ -31,7 +31,7 @@ Three independent npm packages (`contracts/`, `backend/`, `frontend/`) with no r
 - No sale/trading NFTs, ERC-721, or SBTs. Coupons are allowed as ERC-1155 vouchers (`LogTripCoupon`, one token ID per campaign) with user-to-user transfers blocked. Stamps are DB records, not tokens.
 - Any one-time proof (QR, challenge, signature) carries a random nonce, a short expiry, and is consumed exactly once; check in a fixed order and return a specific error code for each failure (`POST /check-ins` in step 3a is the model).
 - When a value is signed or hashed on one side and checked on another (Merkle leaves, QR payloads), keep the encoding defined in one place and test both sides against it.
-- Coupon claim / exchange / redeem are state machines in `coupon_ops` (design §5 "상태와 멱등성"): reserve first (footprint hold, coupon lock), then send the transaction, then confirm; retry at most 3 times, checking the previous tx receipt before resending; on final failure refund or unlock. Every request carries an `Idempotency-Key` (unique per user); state changes use conditional updates on the previous status.
+- Coupon claim / exchange / redeem are state machines in `coupon_ops` (design §5 "상태와 멱등성"): reserve first (footprint hold as op state, coupon lock), then send the transaction, then confirm; retry at most 3 times, checking the previous tx receipt before resending; on final failure refund or unlock. `footprint_ledger` is append-only (DB trigger rejects UPDATE/DELETE); never write code that changes or removes ledger rows. Every request carries an `Idempotency-Key` (unique per user); state changes use conditional updates on the previous status.
 - Gas is paid by the operator wallet; rate-limit every endpoint that triggers a transaction.
 
 ## Testing habits (kept from v2)
@@ -247,6 +247,40 @@ There is no human review queue; every decision is automatic (design §4).
   - On a retry, `OperationAlreadyUsed(opId)` from `issue`/`swap`/`redeem` means the operation was already processed. Treat it as success: confirm from the earlier tx receipt or the `CouponIssued`/`CouponSwapped`/`CouponRedeemed` event. Never resend it under a new id.
   - Use the `coupon_ops` id (or a hash of it) as the bytes32 operation id. `merchantId` is a bytes32 derived from the DB merchant id (not personal data).
   - MINTER and REDEEMER keys live in `backend/.env` (`MINTER_PRIVATE_KEY`, `REDEEMER_PRIVATE_KEY`); read them only via `process.env` and never log them.
+
+## v3 so far (step 5a: merchants, campaigns, coupon claim)
+
+- **Env:** `BASE_SEPOLIA_RPC_URL` and `MINTER_PRIVATE_KEY` go in `backend/.env`, plus `shared/LogTripCoupon.json` (read by `config.couponDeployment`). Without all three, `index.ts` starts no queue: `/coupons/claim` returns 503 and the shop list still works. Optional settings:
+  - `COUPON_COST_LIGHT`/`MEAL`/`STAY` (3/6/12)
+  - `MINTER_MIN_BALANCE_ETH` (0.002, startup warning)
+  - `CLAIM_RATE_LIMIT_WINDOW_MS`/`_MAX`
+- **Merchants:** `POST /admin/merchants/:id/approve|reject {note}` (admin, JSON, only from `pending`, otherwise 409). Approval sets the owner's role to `merchant` right away; admins stay admin. `merchantId` on-chain = `keccak256("logtrip:merchant:" + db id)` (`merchantIdOf`).
+- **Campaigns** (`routes/campaigns.ts`):
+  - Approved merchants call `POST /merchant/campaigns`. `footprintCost` is fixed at creation from the tier setting; SPECIAL sets its own cost plus `condition {type:"region_master", regionCode}`. Dates are issue start/end plus redeem end.
+  - `POST /admin/campaigns/:id/approve` sets `tokenId = id` and `chainStatus=queued`. On a `failed` campaign the same call re-queues it.
+  - Chain states: `queued → submitted → created | failed`. `CampaignExists` counts as created.
+- **Claim state machine** (`services/coupons.ts`):
+  - `POST /coupons/claim {campaignId}` needs an `Idempotency-Key`. In one transaction under the user row lock, it checks open/condition/balance, reserves `remaining - 1` (conditional), and creates the op `held` with `opId = keccak256("logtrip:op:"+uuid)`. The same (user, key) returns the same op.
+  - The queue (`processCouponQueue`, `startCouponQueue` in `index.ts`, `kick()` after claim/approve) is one MINTER transaction at a time. It simulates then sends, sets `submitted` + txHash, then reads the receipt.
+  - Outcomes:
+    - Success, or `OperationAlreadyUsed`, or reverted but `isOperationUsed` → `confirmClaim`: op `confirmed` + one ledger `spend −n` (`coupon_op_id` unique) + a `coupons` row + `coupon_events`, all in one transaction.
+    - Final reverts (`SoldOut`, inactive, expired …) or 3 network failures → `refundClaim`: op `refunded` + `remaining + 1`, with no ledger row.
+    - A stale `submitted` with no receipt and no on-chain use is resent with the same opId.
+  - Every transition is a conditional update on the previous status.
+  - Available balance = ledger sum − sum of `held`/`submitted` op costs (`footprintBalance`, `footprintHeld`).
+  - The chain is behind the `CouponChain` interface (`services/couponChain.ts`, viem); tests use a fake.
+- **API:**
+  - `GET /coupons/shop`: public; with a login it adds the balance and a per-campaign `reason`.
+  - `GET /coupons/ops/:id`.
+  - `GET /me/coupons`: `coupons` with `expired` computed from `redeemEndsAt`, `processing`, and refunds from the last 14 days.
+  - `/me/passport` and `/me/footprints` now include `held`; ledger items carry `campaignTitle`.
+- **Frontend:**
+  - `/coupons/shop`: claim with one idempotency key per click, reused after a network error, then poll the op.
+  - `/coupons`: the coupon box; Basescan link labeled "발급 기록 보기".
+  - `/merchant/campaigns`, `/admin/merchants`, `/admin/campaigns`.
+  - The "쿠폰" tab replaces "혜택" (`/benefits` redirects).
+  - The account menu shows 쿠폰함, 내 캠페인 (approved merchants), and 가게 승인, 캠페인 승인, 사진 인증 기록 (admins).
+  - The passport shows "홀드 중".
 
 ## What is left of v2
 

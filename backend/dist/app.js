@@ -17,6 +17,8 @@ import { createPinataUploader } from "./services/ipfs.js";
 import { createClipAnalyzer } from "./services/clip.js";
 import { createImageFetcher } from "./services/photoCheck.js";
 import { createVerificationRouter } from "./routes/verifications.js";
+import { createCampaignRouter } from "./routes/campaigns.js";
+import { createCouponRouter } from "./routes/coupons.js";
 export function createApp(customConfig, deps = {}) {
     const activeConfig = { ...config, ...customConfig };
     const now = deps.now ?? (() => Date.now());
@@ -117,6 +119,17 @@ export function createApp(customConfig, deps = {}) {
     }));
     // v3: 운영자 사진 인증 기록 (보기 전용)
     app.use(createVerificationRouter({ db }));
+    // v3: 캠페인(가게 신청·운영자 승인), 쿠폰샵·받기·쿠폰함
+    const kickQueue = () => deps.couponQueue?.kick();
+    app.use(createCampaignRouter({ db, now, tierCosts: activeConfig.couponCost, kickQueue }));
+    app.use(createCouponRouter({
+        db,
+        now,
+        masterCount: activeConfig.regionMasterCount,
+        couponEnabled: Boolean(deps.couponQueue),
+        kickQueue,
+        claimRateLimit: activeConfig.claimRateLimit,
+    }));
     // 1-2. GET /partners - v2 제휴업체 목록. 프론트는 더 쓰지 않으며 7단계에서 제거
     app.get("/partners", (_req, res) => {
         res.json(partners.map((partner) => ({

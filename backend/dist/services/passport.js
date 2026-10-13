@@ -1,4 +1,4 @@
-import { footprintBalance, footprintToday } from "./checkin.js";
+import { footprintBalance, footprintHeld, footprintToday } from "./checkin.js";
 /**
  * 지역 마스터: 한 지역에서 서로 다른 장소(관광지·축제) masterCount곳에 도장을 받으면 마스터.
  * 장소가 masterCount보다 적은 지역은 전부. 목표 수는 숨기지 않은 장소 기준, 이미 받은 도장은 숨긴 장소여도 셈. 쿠폰 SPECIAL 조건도 이 함수로 계산합니다.
@@ -49,6 +49,7 @@ export async function getPassport(db, userId, nowMs, masterCount) {
         },
         footprints: {
             balance: await footprintBalance(db, userId),
+            held: await footprintHeld(db, userId),
             // 사진 확인 중(자동 재검사)이라 아직 잔액에 없는 발자국
             pending: await db.stamp.count({ where: { userId, footprintStatus: "pending" } }),
             today: await footprintToday(db, userId, nowMs),

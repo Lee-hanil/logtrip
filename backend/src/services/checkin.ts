@@ -129,9 +129,19 @@ function kstDateValue(nowMs: number): Date {
   return new Date(`${kstDate(nowMs)}T00:00:00Z`);
 }
 
+/** 쿠폰 받기 중(held·submitted)이라 잡혀 있는 발자국. 원장에는 쓰지 않음 */
+export async function footprintHeld(db: Db | Tx, userId: number): Promise<number> {
+  const sum = await db.couponOp.aggregate({
+    where: { userId, status: { in: ["held", "submitted"] } },
+    _sum: { footprintCost: true },
+  });
+  return sum._sum.footprintCost ?? 0;
+}
+
+/** 사용 가능 잔액 = 원장 합계(적립 − 확정 사용) − 홀드 */
 export async function footprintBalance(db: Db | Tx, userId: number): Promise<number> {
   const sum = await db.footprintLedger.aggregate({ where: { userId }, _sum: { amount: true } });
-  return sum._sum.amount ?? 0;
+  return (sum._sum.amount ?? 0) - (await footprintHeld(db, userId));
 }
 
 export async function footprintToday(db: Db | Tx, userId: number, nowMs: number): Promise<FootprintToday> {

@@ -15,7 +15,8 @@
     "link:legacy": "tsx scripts/link-legacy.ts",
     "verify:locations": "tsx scripts/verify-locations.ts",
     "photo:score": "tsx scripts/photo-score.ts",
-    "places:featured": "tsx scripts/apply-featured.ts"
+    "places:featured": "tsx scripts/apply-featured.ts",
+    "dev:grant-footprints": "tsx scripts/dev-grant-footprints.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.0",

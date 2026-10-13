@@ -157,8 +157,8 @@ function PlaceHistory({ place }: { place: PassportPlace }) {
 
 const LEDGER_LABEL: Record<FootprintEntry["kind"], string> = {
   earn: "적립",
-  hold: "쿠폰 받기",
-  refund: "돌려받음",
+  spend: "쿠폰 받음",
+  dev_grant: "테스트 지급",
 };
 
 /** 발자국: 잔액, 오늘 남은 수, 적립·사용 내역 */
@@ -184,6 +184,12 @@ function FootprintSection({ passport }: { passport: Passport }) {
       <p className="text-sm text-ink tabular-nums">
         오늘 {today.remaining}개 더 받을 수 있어요 <span className="text-muted">({today.used}/{today.limit})</span>
       </p>
+      {passport.footprints.held > 0 && (
+        <p className="flex items-center gap-2 text-sm text-ink tabular-nums">
+          <span className="h-6 px-2 rounded-full bg-lemon text-[11px] font-extrabold flex items-center">홀드 중</span>
+          쿠폰을 받는 중이라 발자국 {passport.footprints.held}개를 잡아 뒀어요. 받지 못하면 돌려드려요.
+        </p>
+      )}
       {passport.footprints.pending > 0 && (
         <p className="flex items-center gap-2 text-sm text-ink tabular-nums">
           <span className="h-6 px-2 rounded-full border border-ink text-[11px] font-extrabold flex items-center">확인 중</span>
@@ -204,8 +210,8 @@ function FootprintSection({ passport }: { passport: Passport }) {
             <li key={entry.id} className="flex items-center gap-3 py-2.5 text-sm">
               <span className="w-12 shrink-0 text-xs text-muted tabular-nums">{formatShortDate(entry.createdAt)}</span>
               <span className="flex-1 min-w-0 truncate text-ink">
-                {entry.placeName ?? LEDGER_LABEL[entry.kind]}
-                {entry.placeName && <span className="text-muted"> {LEDGER_LABEL[entry.kind]}</span>}
+                {entry.placeName ?? entry.campaignTitle ?? LEDGER_LABEL[entry.kind]}
+                {(entry.placeName || entry.campaignTitle) && <span className="text-muted"> {LEDGER_LABEL[entry.kind]}</span>}
               </span>
               <span className={`shrink-0 font-extrabold tabular-nums ${entry.amount > 0 ? "text-point" : "text-ink"}`}>
                 {entry.amount > 0 ? `+${entry.amount}` : entry.amount}

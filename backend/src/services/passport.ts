@@ -1,5 +1,5 @@
 import type { Db } from "../db.js";
-import { footprintBalance, footprintToday, type FootprintToday } from "./checkin.js";
+import { footprintBalance, footprintHeld, footprintToday, type FootprintToday } from "./checkin.js";
 
 export interface RegionMastery {
   code: string;
@@ -48,7 +48,8 @@ export interface Passport {
   places: PassportPlace[];
   regions: RegionMastery[];
   totals: { stamps: number; places: number; masteredRegions: number };
-  footprints: { balance: number; pending: number; today: FootprintToday };
+  // balance: 사용 가능 잔액(홀드 제외), held: 쿠폰 받기 중 홀드, pending: 사진 확인 중이라 아직 적립 전
+  footprints: { balance: number; held: number; pending: number; today: FootprintToday };
 }
 
 export async function getPassport(db: Db, userId: number, nowMs: number, masterCount: number): Promise<Passport> {
@@ -97,6 +98,7 @@ export async function getPassport(db: Db, userId: number, nowMs: number, masterC
     },
     footprints: {
       balance: await footprintBalance(db, userId),
+      held: await footprintHeld(db, userId),
       // 사진 확인 중(자동 재검사)이라 아직 잔액에 없는 발자국
       pending: await db.stamp.count({ where: { userId, footprintStatus: "pending" } }),
       today: await footprintToday(db, userId, nowMs),

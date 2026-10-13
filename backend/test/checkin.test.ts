@@ -329,25 +329,20 @@ describe("발자국 원장", () => {
     assert.equal(await testDb.footprintLedger.count(), 1);
   });
 
-  it("잔액은 원장 합계 (적립 + 예약 hold + 환불)", async () => {
+  it("잔액은 원장 합계 (적립 − 쿠폰 사용, 홀드는 coupons.test에서)", async () => {
     const { app } = setup();
     const user = await makeUser();
     for (let i = 0; i < 4; i++) {
       const place = await addPlace({ name: `명소${i}`, ...at(i) });
       await checkIn(app, user.cookie, { placeId: place.id, ...at(i), photo: await blockImage(20 + i) });
     }
-    await testDb.footprintLedger.createMany({
-      data: [
-        { userId: user.id, kind: "hold", amount: -3 },
-        { userId: user.id, kind: "refund", amount: 3 },
-        { userId: user.id, kind: "hold", amount: -3 },
-      ],
-    });
+    await testDb.footprintLedger.create({ data: { userId: user.id, kind: "spend", amount: -3 } });
     const res = await request(app).get("/me/footprints").set("Cookie", user.cookie);
     assert.equal(res.status, 200);
     assert.equal(res.body.balance, 1);
-    assert.equal(res.body.items.length, 7);
-    assert.equal(res.body.items[0].kind, "hold");
+    assert.equal(res.body.held, 0);
+    assert.equal(res.body.items.length, 5);
+    assert.equal(res.body.items[0].kind, "spend");
     assert.equal(res.body.items.at(-1).placeName, "명소0");
 
     const passport = await request(app).get("/me/passport").set("Cookie", user.cookie);

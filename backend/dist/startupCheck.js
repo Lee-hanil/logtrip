@@ -25,6 +25,17 @@ export function logStartupCheck() {
             ? "WALLET_MASTER_KEY가 base64 32바이트가 아니에요. openssl rand -base64 32 로 다시 만드세요. 그전까지 로그인할 수 없어요."
             : "WALLET_MASTER_KEY가 없어서 로그인할 수 없어요. openssl rand -base64 32 로 만들어 backend/.env에 넣으세요.");
     }
+    console.log(`[LogTrip Backend] BASE_SEPOLIA_RPC_URL: ${isSet(config.baseSepoliaRpcUrl)}`);
+    console.log(`[LogTrip Backend] MINTER_PRIVATE_KEY: ${isSet(config.minterPrivateKey)}`);
+    console.log(`[LogTrip Backend] LogTripCoupon: ${config.couponDeployment ? `${config.couponDeployment.address} (chainId ${config.couponDeployment.chainId})` : "없음"}`);
+    const missingCoupon = [
+        !config.baseSepoliaRpcUrl && "BASE_SEPOLIA_RPC_URL (backend/.env)",
+        !config.minterPrivateKey && "MINTER_PRIVATE_KEY (backend/.env)",
+        !config.couponDeployment && "shared/LogTripCoupon.json",
+    ].filter(Boolean);
+    if (missingCoupon.length > 0) {
+        warnings.push(`쿠폰 발급 큐를 켜지 못했어요. 없는 설정: ${missingCoupon.join(", ")}. 쿠폰샵 목록은 보이지만 받기와 캠페인 온체인 등록은 멈춰 있어요.`);
+    }
     if (!config.pinataJwt) {
         warnings.push("PINATA_JWT가 없어서 사진 체크인을 저장할 수 없어요. 사진 없는 체크인(도장만)은 동작해요.");
     }

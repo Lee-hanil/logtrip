@@ -30,11 +30,14 @@ enum FootprintStatus {
   rejected
 }
 
-// 원장 기록 종류. 잔액 = amount 합계 (hold는 음수로 바로 빠지고, refund가 되돌림)
+// 원장 기록 종류 (append-only: UPDATE·DELETE는 DB 트리거가 막음).
+// 쿠폰 받기 홀드는 원장에 쓰지 않고 coupon_ops 상태(held·submitted)로만 표현.
+// 사용 가능 잔액 = 원장 합계 − held·submitted 작업의 발자국 합계
 enum LedgerKind {
   earn
-  hold
-  refund
+  spend
+  // 개발 전용 테스트 지급 (npm run dev:grant-footprints, production에서는 거부)
+  dev_grant
 }
 
 enum MerchantStatus {
@@ -56,12 +59,35 @@ enum CouponOpKind {
   redeem
 }
 
-// 설계 5장 "상태와 멱등성": reserved → sending → confirmed | failed
+// 설계 5장 "상태와 멱등성": held → submitted → confirmed | refunded (failed는 5b용 예비)
 enum CouponOpStatus {
-  reserved
-  sending
+  held
+  submitted
   confirmed
   failed
+  refunded
+}
+
+enum CampaignStatus {
+  pending
+  approved
+  rejected
+}
+
+// 온체인 createCampaign 진행: none(승인 전) → queued → submitted → created | failed
+enum CampaignChainStatus {
+  none
+  queued
+  submitted
+  created
+  failed
+}
+
+// 발급된 쿠폰 1장. 만료는 캠페인 redeemEndsAt으로 계산
+enum CouponStatus {
+  active
+  redeemed
+  swapped
 }
 
 // 사진 인증 결과 (사진 없으면 null). pending은 분석 실패로 자동 재검사 대기
@@ -99,6 +125,7 @@ model User {
   merchant  Merchant?
   couponOps CouponOp[]
   coupons   CouponEvent[]
+  ownedCoupons Coupon[]
 
   @@unique([provider, providerUserId])
   @@map("users")
@@ -261,7 +288,8 @@ model FootprintLedger {
   // 적립은 도장당 한 번만 (NULL은 여러 개 허용)
   stampId    Int?       @unique @map("stamp_id")
   stamp      Stamp?     @relation(fields: [stampId], references: [id])
-  couponOpId Int?       @map("coupon_op_id")
+  // 쿠폰 받기 확정(spend)은 작업당 한 번만
+  couponOpId Int?       @unique @map("coupon_op_id")
   couponOp   CouponOp?  @relation(fields: [couponOpId], references: [id])
   createdAt  DateTime   @default(now()) @map("created_at")
 
@@ -286,6 +314,8 @@ model Merchant {
   status       MerchantStatus @default(pending)
   reviewedById Int?           @map("reviewed_by_id")
   reviewedAt   DateTime?      @map("reviewed_at")
+  // 거절 사유 (가게 화면에 보여줌)
+  reviewNote   String?        @map("review_note")
   createdAt    DateTime       @default(now()) @map("created_at")
 
   campaigns Campaign[]
@@ -300,21 +330,36 @@ model Campaign {
   title         String
   benefit       String
   tier          CouponTier
-  // 필요 발자국은 플랫폼이 등급으로 정함
+  // 필요 발자국: LIGHT·MEAL·STAY는 등급 설정값을 신청 때 고정, SPECIAL은 캠페인별
   footprintCost Int        @map("footprint_cost")
-  // SPECIAL 조건(예: 특정 지역 마스터)
+  // SPECIAL 조건 { type: "region_master", regionCode }
   condition     Json?
   totalSupply   Int        @map("total_supply")
   // 받기 요청 시점에 예약하고 실패하면 되돌림
   remaining     Int
+  // 발급(받기·바꾸기) 기간과 사용 마감
   startsAt      DateTime   @map("starts_at")
   endsAt        DateTime   @map("ends_at")
+  redeemEndsAt  DateTime   @map("redeem_ends_at")
+  status        CampaignStatus @default(pending)
+  reviewedById  Int?       @map("reviewed_by_id")
+  reviewedAt    DateTime?  @map("reviewed_at")
+  reviewNote    String?    @map("review_note")
+  // 온체인 토큰 ID = DB 캠페인 id (승인 때 정함)
   tokenId       Decimal?   @unique @map("token_id") @db.Decimal(78, 0)
+  chainStatus   CampaignChainStatus @default(none) @map("chain_status")
+  createTxHash  String?    @map("create_tx_hash")
+  chainAttempts Int        @default(0) @map("chain_attempts")
+  chainError    String?    @map("chain_error")
+  nextChainAttemptAt DateTime? @map("next_chain_attempt_at")
   createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @default(now()) @updatedAt @map("updated_at")
 
-  ops    CouponOp[]
-  events CouponEvent[]
+  ops     CouponOp[]
+  events  CouponEvent[]
+  coupons Coupon[]
 
+  @@index([status, chainStatus])
   @@map("campaigns")
 }
 
@@ -323,23 +368,31 @@ model CouponOp {
   userId         Int            @map("user_id")
   user           User           @relation(fields: [userId], references: [id])
   kind           CouponOpKind
-  status         CouponOpStatus @default(reserved)
+  status         CouponOpStatus @default(held)
+  // 클라이언트 Idempotency-Key. 같은 (사용자, 키)는 같은 작업
   idempotencyKey String         @map("idempotency_key")
+  // 온체인 작업 id (claimId·swapId·redeemId, bytes32 hex)
+  opId           String         @unique @map("op_id")
   campaignId     Int            @map("campaign_id")
   campaign       Campaign       @relation(fields: [campaignId], references: [id])
   // 바꾸기: 원래 쿠폰의 캠페인
   fromCampaignId Int?           @map("from_campaign_id")
+  // held·submitted 동안 사용 가능 잔액에서 빠지는 발자국 (홀드)
+  footprintCost  Int            @map("footprint_cost")
   attempts       Int            @default(0)
+  nextAttemptAt  DateTime?      @map("next_attempt_at")
   txHash         String?        @map("tx_hash")
   lastError      String?        @map("last_error")
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
 
-  ledger FootprintLedger[]
+  ledger FootprintLedger?
   event  CouponEvent?
+  coupon Coupon?
 
   @@unique([userId, idempotencyKey])
   @@index([status])
+  @@index([userId, status])
   @@map("coupon_ops")
 }
 
@@ -352,11 +405,29 @@ model CouponEvent {
   kind       CouponOpKind
   couponOpId Int          @unique @map("coupon_op_id")
   couponOp   CouponOp     @relation(fields: [couponOpId], references: [id])
-  txHash     String       @map("tx_hash")
+  // OperationAlreadyUsed로 확정했고 처음 tx를 모르면 null
+  txHash     String?      @map("tx_hash")
   createdAt  DateTime     @default(now()) @map("created_at")
 
   @@index([userId])
   @@map("coupon_events")
+}
+
+model Coupon {
+  id         Int          @id @default(autoincrement())
+  userId     Int          @map("user_id")
+  user       User         @relation(fields: [userId], references: [id])
+  campaignId Int          @map("campaign_id")
+  campaign   Campaign     @relation(fields: [campaignId], references: [id])
+  issueOpId  Int          @unique @map("issue_op_id")
+  issueOp    CouponOp     @relation(fields: [issueOpId], references: [id])
+  status     CouponStatus @default(active)
+  txHash     String?      @map("tx_hash")
+  createdAt  DateTime     @default(now()) @map("created_at")
+  updatedAt  DateTime     @default(now()) @updatedAt @map("updated_at")
+
+  @@index([userId, status])
+  @@map("coupons")
 }
 
 model Anchor {

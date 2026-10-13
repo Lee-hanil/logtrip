@@ -18,6 +18,8 @@ import { createPinataUploader, type UploadToIpfsFn } from "./services/ipfs.js";
 import { createClipAnalyzer } from "./services/clip.js";
 import { createImageFetcher, type FetchImageFn, type PhotoAnalyzer } from "./services/photoCheck.js";
 import { createVerificationRouter } from "./routes/verifications.js";
+import { createCampaignRouter } from "./routes/campaigns.js";
+import { createCouponRouter } from "./routes/coupons.js";
 
 export interface AppDeps {
   // 테스트에서 만료/날짜 변경을 재현하기 위한 시계 (ms)
@@ -32,6 +34,8 @@ export interface AppDeps {
   photoAnalyzer?: PhotoAnalyzer;
   // 테스트에서 기준 사진 다운로드 대신 주입
   fetchReferenceImage?: FetchImageFn;
+  // 쿠폰 발급 큐 (index.ts가 MINTER 체인 클라이언트로 띄움). 없으면 쿠폰 받기는 503, 테스트는 가짜 kick을 주입
+  couponQueue?: { kick(): void };
 }
 
 export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps = {}) {
@@ -154,6 +158,20 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
 
   // v3: 운영자 사진 인증 기록 (보기 전용)
   app.use(createVerificationRouter({ db }));
+
+  // v3: 캠페인(가게 신청·운영자 승인), 쿠폰샵·받기·쿠폰함
+  const kickQueue = () => deps.couponQueue?.kick();
+  app.use(createCampaignRouter({ db, now, tierCosts: activeConfig.couponCost, kickQueue }));
+  app.use(
+    createCouponRouter({
+      db,
+      now,
+      masterCount: activeConfig.regionMasterCount,
+      couponEnabled: Boolean(deps.couponQueue),
+      kickQueue,
+      claimRateLimit: activeConfig.claimRateLimit,
+    })
+  );
 
   // 1-2. GET /partners - v2 제휴업체 목록. 프론트는 더 쓰지 않으며 7단계에서 제거
   app.get("/partners", (_req: Request, res: Response) => {

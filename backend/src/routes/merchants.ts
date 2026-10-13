@@ -22,6 +22,7 @@ const MERCHANT_SELECT = {
   status: true,
   createdAt: true,
   reviewedAt: true,
+  reviewNote: true,
 } as const;
 
 export interface MerchantApplication {
@@ -80,7 +81,7 @@ export function createMerchantRouter({ db }: { db: Db | null }) {
         });
         return;
       }
-      const data = { ...result.value, status: "pending" as const, reviewedAt: null, reviewedById: null };
+      const data = { ...result.value, status: "pending" as const, reviewedAt: null, reviewedById: null, reviewNote: null };
       const merchant = await db!.merchant.upsert({
         where: { ownerId: user.id },
         create: { ownerId: user.id, ...data },
@@ -102,7 +103,7 @@ export function createMerchantRouter({ db }: { db: Db | null }) {
     })
   );
 
-  // GET /admin/merchants?status=pending → 운영자 전용 신청 목록 (승인 화면은 5단계)
+  // GET /admin/merchants?status=pending → 운영자 전용 신청 목록
   router.get(
     "/admin/merchants",
     requireDb,
@@ -121,6 +122,54 @@ export function createMerchantRouter({ db }: { db: Db | null }) {
       res.json({ merchants });
     })
   );
+
+  // POST /admin/merchants/:id/approve | /reject {note} → 대기 중인 신청만 (조건부 UPDATE, 이미 처리됐으면 409)
+  // 승인하면 신청자에게 merchant 역할을 바로 줌 (운영자 계정이면 admin 유지). 다음 로그인 때도 decideRole이 같은 결과
+  for (const decision of ["approve", "reject"] as const) {
+    router.post(
+      `/admin/merchants/:id/${decision}`,
+      requireDb,
+      requireRole("admin"),
+      requireJson,
+      wrap(async (req, res) => {
+        const id = Number(req.params.id);
+        const note = typeof req.body?.note === "string" ? req.body.note.trim().slice(0, 200) : "";
+        if (!Number.isInteger(id) || id < 1) {
+          res.status(400).json({ error: "가게 id가 올바르지 않아요." });
+          return;
+        }
+        if (decision === "reject" && !note) {
+          res.status(400).json({ error: "거절 사유를 적어 주세요." });
+          return;
+        }
+        const admin = getUser(res)!;
+        const merchant = await db!.$transaction(async (tx) => {
+          const moved = await tx.merchant.updateMany({
+            where: { id, status: "pending" },
+            data: {
+              status: decision === "approve" ? "approved" : "rejected",
+              reviewedById: admin.id,
+              reviewedAt: new Date(),
+              reviewNote: decision === "reject" ? note : null,
+            },
+          });
+          if (moved.count === 0) return null;
+          const row = await tx.merchant.findUniqueOrThrow({ where: { id }, select: { ...MERCHANT_SELECT, ownerId: true } });
+          if (decision === "approve") {
+            await tx.user.updateMany({ where: { id: row.ownerId, role: "traveler" }, data: { role: "merchant" } });
+          }
+          return row;
+        });
+        if (!merchant) {
+          const exists = await db!.merchant.findUnique({ where: { id }, select: { status: true } });
+          res.status(exists ? 409 : 404).json({ error: exists ? "이미 처리한 신청이에요." : "없는 신청이에요." });
+          return;
+        }
+        const { ownerId: _ownerId, ...view } = merchant;
+        res.json({ merchant: view });
+      })
+    );
+  }
 
   return router;
 }

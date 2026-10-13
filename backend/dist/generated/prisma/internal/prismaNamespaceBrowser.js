@@ -51,6 +51,7 @@ export const ModelName = {
     Campaign: 'Campaign',
     CouponOp: 'CouponOp',
     CouponEvent: 'CouponEvent',
+    Coupon: 'Coupon',
     Anchor: 'Anchor',
     SyncRun: 'SyncRun'
 };
@@ -176,6 +177,7 @@ export const MerchantScalarFieldEnum = {
     status: 'status',
     reviewedById: 'reviewedById',
     reviewedAt: 'reviewedAt',
+    reviewNote: 'reviewNote',
     createdAt: 'createdAt'
 };
 export const CampaignScalarFieldEnum = {
@@ -190,8 +192,19 @@ export const CampaignScalarFieldEnum = {
     remaining: 'remaining',
     startsAt: 'startsAt',
     endsAt: 'endsAt',
+    redeemEndsAt: 'redeemEndsAt',
+    status: 'status',
+    reviewedById: 'reviewedById',
+    reviewedAt: 'reviewedAt',
+    reviewNote: 'reviewNote',
     tokenId: 'tokenId',
-    createdAt: 'createdAt'
+    chainStatus: 'chainStatus',
+    createTxHash: 'createTxHash',
+    chainAttempts: 'chainAttempts',
+    chainError: 'chainError',
+    nextChainAttemptAt: 'nextChainAttemptAt',
+    createdAt: 'createdAt',
+    updatedAt: 'updatedAt'
 };
 export const CouponOpScalarFieldEnum = {
     id: 'id',
@@ -199,9 +212,12 @@ export const CouponOpScalarFieldEnum = {
     kind: 'kind',
     status: 'status',
     idempotencyKey: 'idempotencyKey',
+    opId: 'opId',
     campaignId: 'campaignId',
     fromCampaignId: 'fromCampaignId',
+    footprintCost: 'footprintCost',
     attempts: 'attempts',
+    nextAttemptAt: 'nextAttemptAt',
     txHash: 'txHash',
     lastError: 'lastError',
     createdAt: 'createdAt',
@@ -215,6 +231,16 @@ export const CouponEventScalarFieldEnum = {
     couponOpId: 'couponOpId',
     txHash: 'txHash',
     createdAt: 'createdAt'
+};
+export const CouponScalarFieldEnum = {
+    id: 'id',
+    userId: 'userId',
+    campaignId: 'campaignId',
+    issueOpId: 'issueOpId',
+    status: 'status',
+    txHash: 'txHash',
+    createdAt: 'createdAt',
+    updatedAt: 'updatedAt'
 };
 export const AnchorScalarFieldEnum = {
     id: 'id',

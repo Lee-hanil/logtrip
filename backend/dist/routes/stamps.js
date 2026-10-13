@@ -2,7 +2,7 @@ import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { getUser, requireAuth, requireClientHeader, requireJson } from "../middleware/auth.js";
-import { CheckInError, MEMO_MAX_LENGTH, checkIn, footprintBalance } from "../services/checkin.js";
+import { CheckInError, MEMO_MAX_LENGTH, checkIn, footprintBalance, footprintHeld } from "../services/checkin.js";
 import { MAX_PHOTO_BYTES } from "../services/ipfs.js";
 import { getPassport } from "../services/passport.js";
 function wrap(handler) {
@@ -161,7 +161,7 @@ export function createStampRouter({ db, now, uploadToIpfs, photoCheck, retakeMax
             nextCursor: nextCursor(rows, page.limit),
         });
     }));
-    // GET /me/footprints?cursor=&limit= - 발자국 잔액과 원장 내역 (최신순)
+    // GET /me/footprints?cursor=&limit= - 발자국 잔액(홀드 제외)·홀드·원장 내역 (최신순)
     router.get("/me/footprints", requireDb, requireAuth, wrap(async (req, res) => {
         const page = parsePage(req.query);
         if (!page) {
@@ -181,10 +181,12 @@ export function createStampRouter({ db, now, uploadToIpfs, photoCheck, retakeMax
                 amount: true,
                 createdAt: true,
                 stamp: { select: { id: true, place: { select: { id: true, name: true } } } },
+                couponOp: { select: { campaign: { select: { title: true } } } },
             },
         });
         res.json({
             balance: await footprintBalance(db, userId),
+            held: await footprintHeld(db, userId),
             pendingCount,
             items: rows.map((row) => ({
                 id: row.id,
@@ -194,6 +196,8 @@ export function createStampRouter({ db, now, uploadToIpfs, photoCheck, retakeMax
                 stampId: row.stamp?.id ?? null,
                 placeId: row.stamp?.place.id ?? null,
                 placeName: row.stamp?.place.name ?? null,
+                // spend: 받은 쿠폰 캠페인
+                campaignTitle: row.couponOp?.campaign.title ?? null,
             })),
             nextCursor: nextCursor(rows, page.limit),
         });

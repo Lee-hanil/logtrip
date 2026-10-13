@@ -185,6 +185,9 @@ export default function MerchantApplyPage() {
             <p className="text-sm text-muted">가게 등록 신청</p>
             <h1 className="text-2xl font-extrabold text-ink">{MERCHANT_STATUS_TEXT[merchant!.status].title}</h1>
             <p className="text-sm text-muted">{MERCHANT_STATUS_TEXT[merchant!.status].body}</p>
+            {merchant!.status === "rejected" && merchant!.reviewNote && (
+              <p className="text-sm text-danger">반려 사유: {merchant!.reviewNote}</p>
+            )}
           </div>
           <dl className="rounded-card border border-line divide-y divide-line text-sm">
             {[

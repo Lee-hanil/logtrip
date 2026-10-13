@@ -79,6 +79,106 @@ export interface MerchantApplication {
   status: MerchantStatus;
   createdAt: string;
   reviewedAt: string | null;
+  reviewNote: string | null;
+}
+
+// GET /admin/merchants
+export interface AdminMerchant extends MerchantApplication {
+  owner: { id: number; nickname: string };
+}
+
+// 쿠폰 (설계 5장)
+export type CouponTier = "LIGHT" | "MEAL" | "STAY" | "SPECIAL";
+export type CampaignStatus = "pending" | "approved" | "rejected";
+export type CampaignChainStatus = "none" | "queued" | "submitted" | "created" | "failed";
+export interface CampaignCondition {
+  type: "region_master";
+  regionCode: string;
+}
+
+// GET /merchant/campaigns, /admin/campaigns
+export interface Campaign {
+  id: number;
+  title: string;
+  benefit: string;
+  tier: CouponTier;
+  footprintCost: number;
+  condition: CampaignCondition | null;
+  totalSupply: number;
+  remaining: number;
+  claimed: number;
+  startsAt: string;
+  endsAt: string;
+  redeemEndsAt: string;
+  status: CampaignStatus;
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  tokenId: string | null;
+  chainStatus: CampaignChainStatus;
+  createTxHash: string | null;
+  chainError: string | null;
+  createdAt: string;
+  merchant: { id: number; name: string; category: MerchantCategory };
+}
+
+export type ShopReason =
+  | "LOGIN_REQUIRED"
+  | "INSUFFICIENT_FOOTPRINTS"
+  | "CONDITION_NOT_MET"
+  | "SOLD_OUT"
+  | "CAMPAIGN_NOT_AVAILABLE"
+  | "CAMPAIGN_NOT_STARTED"
+  | "CAMPAIGN_ENDED";
+
+// GET /coupons/shop
+export interface ShopCampaign {
+  id: number;
+  title: string;
+  benefit: string;
+  tier: CouponTier;
+  footprintCost: number;
+  merchant: { name: string; category: MerchantCategory };
+  remaining: number;
+  totalSupply: number;
+  endsAt: string;
+  redeemEndsAt: string;
+  condition: (CampaignCondition & { regionName: string }) | null;
+  claimable: boolean;
+  reason: ShopReason | null;
+}
+
+export interface ShopResponse {
+  balance: number | null;
+  couponEnabled: boolean;
+  campaigns: ShopCampaign[];
+}
+
+// POST /coupons/claim, GET /coupons/ops/:id
+export interface CouponOp {
+  id: number;
+  status: "held" | "submitted" | "confirmed" | "failed" | "refunded";
+  campaignId: number;
+  footprintCost: number;
+  txHash: string | null;
+  refunded: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface CouponCampaignBrief {
+  id: number;
+  title: string;
+  benefit: string;
+  tier: CouponTier;
+  redeemEndsAt: string;
+  merchant: { name: string; category: MerchantCategory };
+}
+
+// GET /me/coupons
+export interface MyCoupons {
+  coupons: { id: number; status: "active" | "redeemed" | "swapped" | "expired"; txHash: string | null; createdAt: string; campaign: CouponCampaignBrief }[];
+  processing: { opId: number; footprintCost: number; createdAt: string; campaign: CouponCampaignBrief }[];
+  refunded: { opId: number; footprintCost: number; updatedAt: string; campaign: CouponCampaignBrief }[];
 }
 
 // v3 체크인 (POST /check-ins)
@@ -158,8 +258,8 @@ export interface Passport {
   places: PassportPlace[];
   regions: RegionMastery[];
   totals: { stamps: number; places: number; masteredRegions: number };
-  // pending: 사진 확인 중이라 아직 잔액에 없는 발자국
-  footprints: { balance: number; pending: number; today: FootprintToday };
+  // balance: 사용 가능(홀드 제외), held: 쿠폰 받기 중 홀드, pending: 사진 확인 중이라 아직 적립 전
+  footprints: { balance: number; held: number; pending: number; today: FootprintToday };
 }
 
 // GET /me/stamps
@@ -180,14 +280,17 @@ export interface MyStamp {
 }
 
 // GET /me/footprints
+// 원장은 append-only: 적립(earn)과 쿠폰 확정 사용(spend)만. 홀드는 원장이 아니라 쿠폰 받기 상태로 계산
 export interface FootprintEntry {
   id: number;
-  kind: "earn" | "hold" | "refund";
+  // dev_grant: 개발 전용 테스트 지급
+  kind: "earn" | "spend" | "dev_grant";
   amount: number;
   createdAt: string;
   stampId: number | null;
   placeId: number | null;
   placeName: string | null;
+  campaignTitle: string | null;
 }
 
 // GET /places/:id/feed (지갑 주소 없음)

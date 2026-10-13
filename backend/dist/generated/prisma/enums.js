@@ -24,8 +24,8 @@ export const FootprintStatus = {
 };
 export const LedgerKind = {
     earn: 'earn',
-    hold: 'hold',
-    refund: 'refund'
+    spend: 'spend',
+    dev_grant: 'dev_grant'
 };
 export const MerchantStatus = {
     pending: 'pending',
@@ -44,10 +44,28 @@ export const CouponOpKind = {
     redeem: 'redeem'
 };
 export const CouponOpStatus = {
-    reserved: 'reserved',
-    sending: 'sending',
+    held: 'held',
+    submitted: 'submitted',
     confirmed: 'confirmed',
+    failed: 'failed',
+    refunded: 'refunded'
+};
+export const CampaignStatus = {
+    pending: 'pending',
+    approved: 'approved',
+    rejected: 'rejected'
+};
+export const CampaignChainStatus = {
+    none: 'none',
+    queued: 'queued',
+    submitted: 'submitted',
+    created: 'created',
     failed: 'failed'
+};
+export const CouponStatus = {
+    active: 'active',
+    redeemed: 'redeemed',
+    swapped: 'swapped'
 };
 export const VerifyStatus = {
     verified: 'verified',

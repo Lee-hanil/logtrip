@@ -2,6 +2,8 @@ import { createApp } from "./app.js";
 import { config } from "./config.js";
 import { createDb } from "./db.js";
 import { createClipAnalyzer } from "./services/clip.js";
+import { createViemCouponChain, type CouponChain } from "./services/couponChain.js";
+import { startCouponQueue } from "./services/coupons.js";
 import { createImageFetcher } from "./services/photoCheck.js";
 import { createStoredPhotoFetcher, startPhotoRecheck } from "./services/recheck.js";
 import { logStartupCheck } from "./startupCheck.js";
@@ -9,7 +11,22 @@ import { logStartupCheck } from "./startupCheck.js";
 const db = config.databaseUrl ? createDb(config.databaseUrl) : null;
 const photoAnalyzer = createClipAnalyzer();
 const fetchReferenceImage = createImageFetcher(config.photoCheck.timeoutMs);
-const app = createApp({}, { db: db ?? undefined, photoAnalyzer, fetchReferenceImage });
+// 쿠폰 발급 큐: DB, Base Sepolia RPC, MINTER 키, shared/LogTripCoupon.json이 모두 있을 때만 (키는 출력하지 않음)
+let couponChain: CouponChain | null = null;
+if (db && config.baseSepoliaRpcUrl && config.minterPrivateKey && config.couponDeployment) {
+  try {
+    couponChain = createViemCouponChain({
+      rpcUrl: config.baseSepoliaRpcUrl,
+      minterPrivateKey: config.minterPrivateKey,
+      deployment: config.couponDeployment,
+    });
+  } catch (error) {
+    console.warn("[LogTrip Backend] 쿠폰 체인 설정을 읽지 못했어요:", (error as Error).message.split("\n")[0]);
+  }
+}
+const couponQueue = db && couponChain ? startCouponQueue(db, couponChain) : undefined;
+
+const app = createApp({}, { db: db ?? undefined, photoAnalyzer, fetchReferenceImage, couponQueue });
 
 app.listen(config.port, () => {
   console.log(`[LogTrip Backend] API server listening on port ${config.port}`);
@@ -20,6 +37,23 @@ app.listen(config.port, () => {
     .warmUp()
     .then(() => console.log("[LogTrip Backend] 사진 분석 모델 준비 완료"))
     .catch((err) => console.warn("[LogTrip Backend] 사진 분석 모델을 불러오지 못했어요:", (err as Error)?.message ?? err));
+
+  // MINTER 잔액 확인 (가스비 대납 지갑)
+  if (couponChain) {
+    const minter = couponChain;
+    minter
+      .minterBalance()
+      .then((wei) => {
+        const eth = Number(wei) / 1e18;
+        console.log(`[LogTrip Backend] MINTER ${minter.minterAddress} 잔액 ${eth.toFixed(5)} ETH`);
+        if (eth < config.minterMinBalanceEth) {
+          console.warn(
+            `\n[LogTrip Backend] !!!!!!!! 경고 !!!!!!!!\n[LogTrip Backend] MINTER 잔액이 ${config.minterMinBalanceEth} ETH보다 적어요. 쿠폰 발급이 멈출 수 있어요. contracts에서 npm run fund:base-sepolia 로 충전하세요.\n`
+          );
+        }
+      })
+      .catch(() => console.warn("[LogTrip Backend] MINTER 잔액을 읽지 못했어요. BASE_SEPOLIA_RPC_URL을 확인하세요."));
+  }
 
   // 분석 실패로 보류된 발자국 자동 재검사
   if (db) {
