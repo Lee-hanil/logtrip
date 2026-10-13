@@ -21,7 +21,7 @@ function RoleBadge({ role }: { role: SessionUser["role"] }) {
 }
 
 /**
- * 계정 칩: 눌러도 바로 로그아웃하지 않고 메뉴를 열어 "내 정보"·"로그아웃"을 고르게 합니다.
+ * 계정 칩: 눌러도 바로 로그아웃하지 않고 메뉴를 열어 "내 정보"·"로그아웃"(운영자는 "사진 인증 기록"도)을 고르게 합니다.
  */
 function AccountMenu({ user }: { user: SessionUser }) {
   const [open, setOpen] = useState(false);
@@ -74,6 +74,16 @@ function AccountMenu({ user }: { user: SessionUser }) {
           >
             내 정보
           </Link>
+          {user.role === "admin" && (
+            <Link
+              href="/admin/verifications"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center h-10 px-3 rounded-btn text-sm font-semibold text-ink hover:bg-bg"
+            >
+              사진 인증 기록
+            </Link>
+          )}
           <button
             type="button"
             role="menuitem"

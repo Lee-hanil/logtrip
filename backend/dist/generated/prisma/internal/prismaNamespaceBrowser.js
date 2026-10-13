@@ -44,6 +44,8 @@ export const ModelName = {
     Region: 'Region',
     Place: 'Place',
     Stamp: 'Stamp',
+    PlaceEmbedding: 'PlaceEmbedding',
+    PhotoRetake: 'PhotoRetake',
     FootprintLedger: 'FootprintLedger',
     Merchant: 'Merchant',
     Campaign: 'Campaign',
@@ -125,11 +127,28 @@ export const StampScalarFieldEnum = {
     imageDhash: 'imageDhash',
     verifyStatus: 'verifyStatus',
     verifyReason: 'verifyReason',
+    similarity: 'similarity',
+    screenScore: 'screenScore',
+    recheckCount: 'recheckCount',
+    nextRecheckAt: 'nextRecheckAt',
     verification: 'verification',
     footprintStatus: 'footprintStatus',
     footprintReason: 'footprintReason',
     memo: 'memo',
     shared: 'shared'
+};
+export const PlaceEmbeddingScalarFieldEnum = {
+    placeId: 'placeId',
+    imageUrl: 'imageUrl',
+    model: 'model',
+    embedding: 'embedding',
+    createdAt: 'createdAt'
+};
+export const PhotoRetakeScalarFieldEnum = {
+    userId: 'userId',
+    placeId: 'placeId',
+    kstDate: 'kstDate',
+    count: 'count'
 };
 export const FootprintLedgerScalarFieldEnum = {
     id: 'id',

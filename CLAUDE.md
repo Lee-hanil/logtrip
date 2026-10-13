@@ -6,7 +6,7 @@ LogTrip v3: a travel sticker book where GPS + in-app-camera check-ins earn **sta
 
 **`docs/v3-design.md` is the source of truth for features.** If this file and the design disagree, the design wins; point out the mismatch.
 
-**Migration status:** steps 1, 2, and 3a are done (DB places, login and server wallets, DB stamps and footprints). MetaMask/wagmi and the on-chain check-in are gone. Coupons (steps 4–5) and the stamp proof (step 6) are not built yet. The "What is left of v2" section lists what remains; update it as each step lands.
+**Migration status:** steps 1, 2, 3a, 3b, and 4 are done (DB places, login and server wallets, DB stamps and footprints, automatic photo checks, the `LogTripCoupon` contract and its deploy tooling). MetaMask/wagmi and the on-chain check-in are gone. Coupons (steps 4–5) and the stamp proof (step 6) are not built yet. The "What is left of v2" section lists what remains; update it as each step lands.
 
 **Decisions:**
 - DB: local PostgreSQL installed with Homebrew, two databases: `logtrip_dev` and `logtrip_test`. No pg-mem. Schema and migrations with Prisma.
@@ -37,7 +37,7 @@ Three independent npm packages (`contracts/`, `backend/`, `frontend/`) with no r
 ## Testing habits (kept from v2)
 
 - Every new contract function gets Hardhat tests (node:test + viem) in the same change, including revert cases with custom errors.
-- Backend routes are tested with supertest through `createApp(config, deps)`; inject external effects (chain reads/writes, IPFS, clock `now()`, TourAPI, image analysis) as `deps` instead of calling real services.
+- Backend routes are tested with supertest through `createApp(config, deps)`; inject external effects (chain reads/writes, IPFS, clock `now()`, TourAPI, image analysis) as `deps` instead of calling real services. Tests never download the CLIP model: `test/helpers/checkin.ts` injects a fake `photoAnalyzer` and `fetchReferenceImage`.
 - No frontend tests exist; verify with `tsc` and `npm run build`.
 
 ## Design rules
@@ -63,8 +63,13 @@ npx hardhat compile
 npx hardhat test                                  # all tests (node:test + viem)
 npx hardhat test nodejs test/TravelLog.ts         # single test file
 npx hardhat keystore set SEPOLIA_RPC_URL          # also SEPOLIA_PRIVATE_KEY
+npx hardhat test nodejs test/LogTripCoupon.ts     # coupon tests
+npm run gas:coupon        # gas table for LogTripCoupon (local, production profile)
+npm run deploy:coupon     # Base Sepolia deploy via Ignition (asks keystore password, prints role addresses + ADMIN balance, needs y)
+npm run export:coupon     # ignition/deployments/base-sepolia-coupon-v1 -> shared/LogTripCoupon.json
+npm run fund:base-sepolia # bridge Sepolia ETH to the three role wallets on Base Sepolia (needs y)
 ```
-v2-only scripts (to be replaced for Base Sepolia): `deploy:sepolia`, `register:sepolia`, `check:sepolia`, `export:shared`. For test writing, `hardhat.config.ts`, or network interaction, use the `hardhat` / `hardhat-toolbox-viem` skills under `contracts/.agents/skills/` (see `contracts/CLAUDE.md`). `test/BackendIntegration.ts` imports `../../backend/dist/app.js` and calls the v2 `/verify-visit`, which step 3a removed from the backend, so it now fails (the other 20 pass). It is left alone until the contracts step replaces it.
+v2-only scripts (to be replaced for Base Sepolia): `deploy:sepolia`, `register:sepolia`, `check:sepolia`, `export:shared`. For test writing, `hardhat.config.ts`, or network interaction, use the `hardhat` / `hardhat-toolbox-viem` skills under `contracts/.agents/skills/` (see `contracts/CLAUDE.md`). The v2 backend integration test (`test/BackendIntegration.ts`) was deleted in step 4; v2 lives on in the `v2.0` tag.
 
 ### backend/ (Express, ESM TypeScript, Prisma 7 + PostgreSQL 16, port 4000)
 ```bash
@@ -75,6 +80,7 @@ npm run db:migrate     # prisma migrate dev on logtrip_dev (after editing prisma
 npx prisma generate    # regenerate src/generated/prisma (gitignored; postinstall does this)
 npm run sync:tourapi   # TourAPI → places. --region 11 (one 시·도), --kind attraction|festival, --page-size, --delay, --no-link
 npm run link:legacy    # re-link v2 locations.json to places (no TourAPI calls)
+npm run photo:score -- --photo ./a.jpg --place 123   # print CLIP similarity + screen score (downloads the model once; for tuning thresholds)
 ```
 Postgres CLI tools are at `/opt/homebrew/opt/postgresql@16/bin` if not on PATH.
 
@@ -154,7 +160,7 @@ npx next build --no-lint   # plain `npm run build` also runs ESLint, which we do
   - Magic bytes allow only jpeg, png, and webp, up to 5MB. sharp `rotate()` then re-encodes to a JPEG of at most 1600px, which drops EXIF/GPS.
   - `image_hash` is the sha256 of the original bytes (exact duplicate). `image_dhash` is a 64-bit dHash of the re-encoded image, stored as a signed BIGINT; a near duplicate is a Hamming distance ≤ `DHASH_NEAR_DISTANCE` (5) via `bit_count(int8send(a # b))`.
   - Photos are compared against every user's photos. A duplicate still gets the stamp, with `verify_status=rejected`, a `verify_reason`, and the matched stamp in `verification`; it is not uploaded.
-  - `verify_status` is null without a photo, and `verified` when the photo passes. `pending` is reserved for 3b (reference-image similarity).
+  - `verify_status` is null without a photo, and `verified` when the photo passes. `pending` means the analysis failed and is waiting for an automatic recheck (step 3b).
 - **Rate limit and CSRF:** check-ins are limited per user (`CHECKIN_RATE_LIMIT_WINDOW_MS` / `CHECKIN_RATE_LIMIT_MAX`, default 10 per 10 minutes, 429 `RATE_LIMITED`). Because the request is multipart, `requireClientHeader` requires an `X-LogTrip-Client` header instead of JSON.
 - **Other API** (`routes/stamps.ts`):
   - `GET /me/passport` returns places with visit counts and the latest photo, region mastery, totals, and `{balance, today}`.
@@ -169,6 +175,61 @@ npx next build --no-lint   # plain `npm run build` also runs ESLint, which we do
   - `/passport`: summary, footprint balance and history, master badges (server-calculated), and per-region stickers with `stampedPlaces/target`. A sticker sheet lists that place's stamps with a share toggle.
   - `/feed/[id]` is keyed by place id. `/benefits` is a "쿠폰을 준비하고 있어요" placeholder until step 5.
   - The app is wrapped in `components/providers/QueryProvider.tsx`; wagmi and viem are no longer frontend dependencies.
+
+## v3 so far (step 3b: automatic photo checks)
+
+There is no human review queue; every decision is automatic (design §4).
+
+- **Model** (`services/clip.ts`):
+  - `@huggingface/transformers` 4.3.0 with `Xenova/clip-vit-base-patch32` (ONNX q8) gives image embeddings and a zero-shot screen score (screen prompts vs scene prompts, softmax at logit scale 100).
+  - The model downloads once into `backend/.model-cache/` (gitignored). `index.ts` warms it up at start and the server starts even if that fails.
+- **Verdict** (`services/photoCheck.ts` `checkPhoto`), run only on photos that pass the duplicate check:
+  - The screen score at or above `PHOTO_SCREEN_SUSPECT_MIN` (0.6) → retake `screen_suspect`.
+  - No usable reference → verified `no_reference`. A reference is unusable when the image is missing, is not https, or its host is outside `REFERENCE_IMAGE_HOSTS` (default `tong.visitkorea.or.kr`).
+  - Cosine similarity at or above `PHOTO_SIMILARITY_MIN` (0.7) → verified; below → retake `low_similarity`.
+  - Any error or `PHOTO_ANALYSIS_TIMEOUT_MS` (8000) → `unavailable`. It never throws.
+  - The reference embedding is cached in `place_embeddings` by (image URL, model). Downloads refuse redirects and are capped at 5MB.
+- **In check-in** (`services/checkin.ts`):
+  - On a retake verdict, while a footprint is still possible and `stampOnly` is not set, the server bumps `photo_retakes` (user, place, KST date). It uses one `INSERT … ON CONFLICT … WHERE count < max`, capped by `PHOTO_RETAKE_MAX` (2). It answers 422 `RETAKE_SUGGESTED` with `{reason, retakesLeft}`, with no stamp and no upload.
+  - Once retakes are used up, or with `stampOnly=true`, the stamp is recorded: verify `rejected`, footprint `rejected`, `footprint_reason=photo_rejected`, and the photo is still uploaded.
+  - When analysis is unavailable: verify `pending` (`analysis_failed`), footprint `pending`, and `next_recheck_at = now + PHOTO_RECHECK_INTERVAL_MS`.
+  - Revisit and daily-limit reasons win over the photo verdict, and no retake is offered then.
+  - The response's `footprint.status` is `granted|pending|rejected|none`. `photo` carries `similarity` and `screenScore`.
+- **Recheck** (`services/recheck.ts` `runPhotoRecheck`; scheduled only from `index.ts` every `PHOTO_RECHECK_INTERVAL_MS`):
+  - It re-fetches the stored photo from the Pinata gateway and re-runs `checkPhoto`.
+  - Verified → grant. Retake verdict → rejected. Still unavailable → `recheck_count+1`, or after `PHOTO_RECHECK_MAX` (5) grant with `analysis_unavailable`.
+  - Settling uses conditional updates (`WHERE verify_status='pending'`, `WHERE footprint_status='pending'`) plus the unique `stamp_id` in the ledger, so concurrent or repeated runs grant once.
+- **Footprint accounting:** pending counts toward the daily cap and revisit (as in 3a) but not the balance. `GET /me/footprints` and `GET /me/passport` report the pending count.
+- **Admin:** `GET /admin/verifications?status=&reason=<reason>|none&cursor=` (`routes/verifications.ts`, admin only) is view-only. It has no approve or reject.
+- **Frontend:**
+  - Check-in shows a retake panel ("다시 찍기" / "도장만 받기"), and the result explains pending or rejected through `utils/footprint.ts` `footprintMessage`.
+  - The passport sheet shows "확인 중" and "발자국 미지급" with the reason, and the footprint card shows the pending count.
+  - `/admin/verifications` shows the photo vs reference, scores, result, and reason, with status and reason filters. `AccountChip` links to it for admins.
+
+## v3 so far (step 4: LogTripCoupon contract)
+
+- **Contract** `contracts/contracts/LogTripCoupon.sol`: ERC1155 + AccessControl + Pausable. One token ID is one campaign.
+- **Roles** (all granted in the constructor `(admin, minter, redeemer, uri)`):
+  - `DEFAULT_ADMIN_ROLE`: ADMIN. Handles roles, `pause`/`unpause`, `setURI`.
+  - `CAMPAIGN_ROLE` and `MINTER_ROLE`: the MINTER wallet. `createCampaign`/`updateCampaign`, `issue`/`swap`.
+  - `REDEEMER_ROLE`: the REDEEMER wallet. `redeem`.
+- **Campaign** (3 slots): `merchantId` (bytes32), `tier` (0 LIGHT, 1 MEAL, 2 STAY, 3 SPECIAL), `active`, `maxSupply`, `issued`, `redeemed`, `swappedOut` (uint32), `startsAt`, `endsAt`, `redeemEndsAt` (uint40).
+  - `remaining = maxSupply - (issued - swappedOut)`: swapped-away coupons return to stock.
+  - `updateCampaign` cannot set `maxSupply` below `issued - swappedOut`, which includes redeemed coupons. Merchant and tier are immutable.
+  - The footprint cost is not on-chain.
+- **Periods:** `issue`/`swap` need active and `startsAt <= now < endsAt`. `redeem` works until `redeemEndsAt`, even after the issue period ends or when the campaign is inactive.
+- **Idempotency:** `claimId`/`swapId`/`redeemId` share one `isOperationUsed` mapping. A reverted call does not consume its id.
+- **Transfers and approvals:** user-to-user transfers revert in `_update` (`TransferNotAllowed`); approvals revert in `_setApprovalForAll` (`ApprovalNotAllowed`). The `setApprovalForAll` ABI stays standard.
+- **Tests:** `test/LogTripCoupon.ts` (20 cases, including an Ignition-module deploy). Gas comes from `scripts/measure-coupon-gas.ts`.
+- **Deploy:**
+  - Module: `ignition/modules/LogTripCoupon.ts` (parameters `admin`, `minter`, `redeemer`, `uri`).
+  - Script: `scripts/deploy-coupon.ts`, deployment ID `base-sepolia-coupon-v1`, production build profile. It derives the role addresses with `scripts/lib/roleKeys.ts` (keystore `BASE_SEPOLIA_ADMIN_KEY`; `backend/.env` `MINTER_PRIVATE_KEY`, `REDEEMER_PRIVATE_KEY`; it prints addresses only), checks that the deployer is ADMIN, asks for y, deploys, verifies the roles, and exports.
+  - Export: `scripts/lib/couponDeployment.ts` writes `shared/LogTripCoupon.json` (address, abi, chainId, deployBlock, roles) and `LogTripCoupon.abi.json`.
+- **Notes for step 5 (backend):**
+  - The DB `campaigns` row needs a numeric token ID equal to the on-chain campaign id. The backend picks it (use the DB campaign id) and passes it to `createCampaign`. `CampaignExists` on retry means the campaign was already created.
+  - On a retry, `OperationAlreadyUsed(opId)` from `issue`/`swap`/`redeem` means the operation was already processed. Treat it as success: confirm from the earlier tx receipt or the `CouponIssued`/`CouponSwapped`/`CouponRedeemed` event. Never resend it under a new id.
+  - Use the `coupon_ops` id (or a hash of it) as the bytes32 operation id. `merchantId` is a bytes32 derived from the DB merchant id (not personal data).
+  - MINTER and REDEEMER keys live in `backend/.env` (`MINTER_PRIVATE_KEY`, `REDEEMER_PRIVATE_KEY`); read them only via `process.env` and never log them.
 
 ## What is left of v2
 

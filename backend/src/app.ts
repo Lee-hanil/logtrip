@@ -15,6 +15,9 @@ import { parseAdminEmails } from "./services/auth.js";
 import { createOidcProvider, type OAuthProvider, type ProviderName } from "./services/oauth.js";
 import { parseMasterKey } from "./services/wallet.js";
 import { createPinataUploader, type UploadToIpfsFn } from "./services/ipfs.js";
+import { createClipAnalyzer } from "./services/clip.js";
+import { createImageFetcher, type FetchImageFn, type PhotoAnalyzer } from "./services/photoCheck.js";
+import { createVerificationRouter } from "./routes/verifications.js";
 
 export interface AppDeps {
   // 테스트에서 만료/날짜 변경을 재현하기 위한 시계 (ms)
@@ -25,6 +28,10 @@ export interface AppDeps {
   db?: Db;
   // 테스트에서 카카오·구글 대신 주입하는 OAuth 제공자
   oauthProviders?: Partial<Record<ProviderName, OAuthProvider>>;
+  // 테스트에서 CLIP 모델 대신 주입하는 사진 분석기 (모델 다운로드 없이)
+  photoAnalyzer?: PhotoAnalyzer;
+  // 테스트에서 기준 사진 다운로드 대신 주입
+  fetchReferenceImage?: FetchImageFn;
 }
 
 export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps = {}) {
@@ -39,6 +46,12 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
         })
       : null);
   const db = deps.db ?? (activeConfig.databaseUrl ? createDb(activeConfig.databaseUrl) : null);
+  // 모델은 처음 쓸 때 불러옴 (서버는 index.ts에서 미리 불러 둠)
+  const photoCheck = {
+    analyzer: deps.photoAnalyzer ?? createClipAnalyzer(),
+    fetchImage: deps.fetchReferenceImage ?? createImageFetcher(activeConfig.photoCheck.timeoutMs),
+    options: activeConfig.photoCheck,
+  };
   // 클라이언트 ID·시크릿이 있는 제공자만 켬
   const oauthProviders: Partial<Record<ProviderName, OAuthProvider>> = deps.oauthProviders ?? {
     ...(activeConfig.kakaoClientId && activeConfig.kakaoClientSecret
@@ -131,10 +144,16 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
       db,
       now,
       uploadToIpfs,
+      photoCheck,
+      retakeMax: activeConfig.photoRetakeMax,
+      recheckIntervalMs: activeConfig.photoRecheckIntervalMs,
       regionMasterCount: activeConfig.regionMasterCount,
       checkInRateLimit: activeConfig.checkInRateLimit,
     })
   );
+
+  // v3: 운영자 사진 인증 기록 (보기 전용)
+  app.use(createVerificationRouter({ db }));
 
   // 1-2. GET /partners - v2 제휴업체 목록. 프론트는 더 쓰지 않으며 7단계에서 제거
   app.get("/partners", (_req: Request, res: Response) => {

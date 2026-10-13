@@ -2,6 +2,7 @@ import { Prisma } from "../generated/prisma/client.js";
 import { calculateDistanceMeters } from "../utils/haversine.js";
 import { kstDate } from "./places.js";
 import { DHASH_NEAR_DISTANCE, InvalidPhotoError, processPhoto } from "./photo.js";
+import { checkPhoto } from "./photoCheck.js";
 // 하루(KST) 발자국 상한. 인증 시점 기준으로 지급과 지급 대기를 함께 셈
 export const DAILY_FOOTPRINT_LIMIT = 6;
 export const MEMO_MAX_LENGTH = 200;
@@ -53,20 +54,62 @@ export async function footprintToday(db, userId, nowMs) {
     });
     return { used, limit: DAILY_FOOTPRINT_LIMIT, remaining: Math.max(0, DAILY_FOOTPRINT_LIMIT - used) };
 }
+/** 재방문 → 하루 상한 순으로 발자국을 못 받는 이유 (받을 수 있으면 null) */
+async function footprintBlocker(db, userId, placeId, nowMs) {
+    const earned = await db.stamp.findFirst({
+        where: { userId, placeId, footprintStatus: { in: COUNTED } },
+        select: { id: true },
+    });
+    if (earned)
+        return "revisit";
+    if ((await footprintToday(db, userId, nowMs)).remaining === 0)
+        return "daily_limit";
+    return null;
+}
+/**
+ * 재촬영 권유 횟수를 하나 올림. 한도 안이면 남은 재촬영 수, 이미 한도면 null.
+ * INSERT … ON CONFLICT 한 문장이라 동시 요청에도 한도를 넘지 않음
+ */
+async function takeRetake(db, userId, placeId, date, max) {
+    if (max <= 0)
+        return null;
+    const rows = await db.$queryRaw `
+    INSERT INTO photo_retakes (user_id, place_id, kst_date, count)
+    VALUES (${userId}, ${placeId}, ${date}::date, 1)
+    ON CONFLICT (user_id, place_id, kst_date)
+    DO UPDATE SET count = photo_retakes.count + 1 WHERE photo_retakes.count < ${max}
+    RETURNING count`;
+    return rows[0] ? max - rows[0].count + 1 : null;
+}
+const RETAKE_MESSAGE = {
+    low_similarity: "사진에서 장소가 잘 보이지 않아요. 장소가 잘 보이게 다시 찍어볼래요?",
+    screen_suspect: "화면을 찍은 사진 같아요. 그 자리에서 장소를 직접 다시 찍어볼래요?",
+};
 function alreadyToday() {
     return new CheckInError(409, "ALREADY_STAMPED_TODAY", "오늘은 이 장소에서 이미 도장을 받았어요. 내일 다시 찍을 수 있어요.");
 }
 /**
- * 체크인. 검사 순서: 장소 → 축제 기간 → GPS 반경 → 오늘 이미 받음 → 사진 형식 → 사진 중복 → IPFS 업로드
- * → (사용자 락 트랜잭션) 재방문 → 하루 상한 → 도장·원장 기록.
- * 도장은 사진이 없거나 중복이어도 남고, 발자국은 사진이 통과해야 1개.
+ * 체크인. 검사 순서: 장소 → 축제 기간 → GPS 반경 → 오늘 이미 받음 → 사진 형식 → 사진 중복 → 사진 판정(유사도·화면)
+ * → (재촬영 권유면 422로 끝) → IPFS 업로드 → (사용자 락 트랜잭션) 재방문 → 하루 상한 → 도장·원장 기록.
+ * 도장은 사진이 없거나 중복이어도 남고, 발자국은 사진이 통과해야 1개 (분석 실패면 보류 후 자동 재검사).
  */
 export async function checkIn(db, deps, input) {
     const { nowMs } = deps;
     const today = kstDate(nowMs);
     const place = await db.place.findUnique({
         where: { id: input.placeId },
-        select: { id: true, name: true, type: true, lat: true, lng: true, radiusMeter: true, regionCode: true, eventStart: true, eventEnd: true },
+        select: {
+            id: true,
+            name: true,
+            type: true,
+            lat: true,
+            lng: true,
+            radiusMeter: true,
+            regionCode: true,
+            eventStart: true,
+            eventEnd: true,
+            imageUrl: true,
+        },
     });
     if (!place)
         throw new CheckInError(404, "PLACE_NOT_FOUND", "지금은 없는 장소예요. 지도에서 다시 골라 주세요.");
@@ -96,6 +139,7 @@ export async function checkIn(db, deps, input) {
         throw alreadyToday();
     let photo = null;
     let duplicate = null;
+    let verdict = null;
     let photoCid = null;
     if (input.photo) {
         try {
@@ -108,8 +152,21 @@ export async function checkIn(db, deps, input) {
             throw err;
         }
         duplicate = await findDuplicate(db, input.userId, photo);
-        // 검사를 통과한 사진만 올림
         if (!duplicate) {
+            verdict = await checkPhoto(db, deps.photoCheck, place, photo.jpeg);
+            // 발자국을 받을 수 있을 때만 재촬영을 권함 (재방문·상한이면 다시 찍어도 소용없음)
+            if (verdict.result === "retake" && !input.stampOnly && !(await footprintBlocker(db, input.userId, place.id, nowMs))) {
+                const retakesLeft = await takeRetake(db, input.userId, place.id, dateValue, deps.retakeMax);
+                if (retakesLeft !== null) {
+                    throw new CheckInError(422, "RETAKE_SUGGESTED", RETAKE_MESSAGE[verdict.reason], {
+                        reason: verdict.reason,
+                        retakesLeft,
+                        similarity: verdict.similarity,
+                        screenScore: verdict.screenScore,
+                    });
+                }
+            }
+            // 중복이 아닌 사진은 올림 (유사도가 낮아 도장만 받는 사진도 여권에 남김)
             if (!deps.uploadToIpfs) {
                 throw new CheckInError(503, "PHOTO_UNAVAILABLE", "지금은 사진을 저장할 수 없어요. 사진 없이 도장만 받거나 잠시 후 다시 시도해 주세요.");
             }
@@ -135,10 +192,23 @@ export async function checkIn(db, deps, input) {
             // 업로드하는 동안 같은 사용자가 같은 사진을 먼저 올렸을 수 있어 락 안에서 다시 확인
             if (photo && !duplicate) {
                 duplicate = await findDuplicate(tx, input.userId, photo);
-                if (duplicate)
+                if (duplicate) {
                     photoCid = null;
+                    verdict = null;
+                }
+            }
+            let verifyStatus = null;
+            let verifyReason = null;
+            if (duplicate) {
+                verifyStatus = "rejected";
+                verifyReason = duplicate.reason;
+            }
+            else if (verdict) {
+                verifyStatus = verdict.result === "verified" ? "verified" : verdict.result === "retake" ? "rejected" : "pending";
+                verifyReason = verdict.reason;
             }
             let reason = null;
+            let footprintStatus = "none";
             if (!photo) {
                 reason = "no_photo";
             }
@@ -146,19 +216,18 @@ export async function checkIn(db, deps, input) {
                 reason = "photo_rejected";
             }
             else {
-                const earned = await tx.stamp.findFirst({
-                    where: { userId: input.userId, placeId: place.id, footprintStatus: { in: COUNTED } },
-                    select: { id: true },
-                });
-                if (earned) {
-                    reason = "revisit";
-                }
-                else if ((await footprintToday(tx, input.userId, nowMs)).remaining === 0) {
-                    reason = "daily_limit";
+                reason = await footprintBlocker(tx, input.userId, place.id, nowMs);
+                if (!reason) {
+                    if (verifyStatus === "verified")
+                        footprintStatus = "granted";
+                    else if (verifyStatus === "pending")
+                        footprintStatus = "pending";
+                    else {
+                        footprintStatus = "rejected";
+                        reason = "photo_rejected";
+                    }
                 }
             }
-            const granted = reason === null;
-            const verifyStatus = photo ? (duplicate ? "rejected" : "verified") : null;
             const stamp = await tx.stamp.create({
                 data: {
                     userId: input.userId,
@@ -170,21 +239,25 @@ export async function checkIn(db, deps, input) {
                     imageHash: photo?.sha256 ?? null,
                     imageDhash: photo?.dhash ?? null,
                     verifyStatus,
-                    verifyReason: duplicate?.reason ?? null,
+                    verifyReason,
+                    similarity: verdict?.similarity ?? null,
+                    screenScore: verdict?.screenScore ?? null,
+                    nextRecheckAt: verifyStatus === "pending" ? new Date(nowMs + deps.recheckIntervalMs) : null,
                     verification: {
                         gps: { distanceMeter, radiusMeter: place.radiusMeter },
                         ...(duplicate
                             ? { duplicate: { stampId: duplicate.stampId, ownPhoto: duplicate.ownPhoto, distance: duplicate.distance } }
                             : {}),
+                        ...(input.stampOnly ? { stampOnly: true } : {}),
                     },
-                    footprintStatus: granted ? "granted" : "none",
+                    footprintStatus,
                     footprintReason: reason,
                     memo: input.memo,
                     shared: input.shared,
                 },
                 select: { id: true, createdAt: true },
             });
-            if (granted) {
+            if (footprintStatus === "granted") {
                 await tx.footprintLedger.create({
                     data: { userId: input.userId, kind: "earn", amount: 1, stampId: stamp.id, createdAt: new Date(nowMs) },
                 });
@@ -201,8 +274,13 @@ export async function checkIn(db, deps, input) {
                     shared: input.shared,
                     memo: input.memo,
                 },
-                footprint: { granted, reason },
-                photo: { status: verifyStatus, reason: duplicate?.reason ?? null },
+                footprint: { status: footprintStatus, granted: footprintStatus === "granted", reason },
+                photo: {
+                    status: verifyStatus,
+                    reason: verifyReason,
+                    similarity: verdict?.similarity ?? null,
+                    screenScore: verdict?.screenScore ?? null,
+                },
                 today: await footprintToday(tx, input.userId, nowMs),
                 balance: await footprintBalance(tx, input.userId),
             };

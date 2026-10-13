@@ -12,7 +12,7 @@ import { PageContainer } from "@/components/shell/PageContainer";
 import { useFootprintHistory, useMyPlaceStamps, usePassport, useToggleShare } from "@/hooks/usePassport";
 import { useSession } from "@/hooks/useSession";
 import { getRegionColor } from "@/theme/regions";
-import { FOOTPRINT_REASON_SHORT } from "@/utils/footprint";
+import { FOOTPRINT_REASON_SHORT, PHOTO_REJECT_TEXT } from "@/utils/footprint";
 import { getPhotoUrl } from "@/utils/ipfs";
 import { NATIONWIDE_TARGET } from "@/utils/regions";
 
@@ -115,6 +115,10 @@ function PlaceHistory({ place }: { place: PassportPlace }) {
                     <Footprints className="w-3 h-3" aria-hidden="true" />
                     발자국 +1
                   </span>
+                ) : stamp.footprintStatus === "pending" ? (
+                  <span className="h-6 px-2 rounded-full border border-ink text-[11px] font-extrabold text-ink flex items-center">
+                    확인 중
+                  </span>
                 ) : (
                   stamp.footprintReason && (
                     <span className="h-6 px-2 rounded-full border border-line text-[11px] font-semibold text-muted flex items-center">
@@ -128,6 +132,12 @@ function PlaceHistory({ place }: { place: PassportPlace }) {
                 <img src={photoUrl} alt={`${place.name} 방문 사진`} loading="lazy" className="w-full max-h-72 object-cover rounded-btn bg-bg" />
               )}
               {stamp.memo && <p className="text-sm text-ink leading-relaxed break-words">{stamp.memo}</p>}
+              {stamp.footprintStatus === "pending" && (
+                <p className="text-xs text-muted">사진 확인 중이에요. 확인되면 발자국이 들어와요.</p>
+              )}
+              {stamp.footprintReason === "photo_rejected" && stamp.verifyReason && PHOTO_REJECT_TEXT[stamp.verifyReason] && (
+                <p className="text-xs text-muted leading-relaxed">{PHOTO_REJECT_TEXT[stamp.verifyReason]}</p>
+              )}
               <div className="flex justify-end">
                 <ShareSwitch stamp={stamp} />
               </div>
@@ -174,6 +184,12 @@ function FootprintSection({ passport }: { passport: Passport }) {
       <p className="text-sm text-ink tabular-nums">
         오늘 {today.remaining}개 더 받을 수 있어요 <span className="text-muted">({today.used}/{today.limit})</span>
       </p>
+      {passport.footprints.pending > 0 && (
+        <p className="flex items-center gap-2 text-sm text-ink tabular-nums">
+          <span className="h-6 px-2 rounded-full border border-ink text-[11px] font-extrabold flex items-center">확인 중</span>
+          사진을 확인하고 있는 발자국 {passport.footprints.pending}개는 확인되면 들어와요.
+        </p>
+      )}
 
       {history.isError && entries.length === 0 ? (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-btn bg-bg px-3 py-2.5 text-sm text-ink">

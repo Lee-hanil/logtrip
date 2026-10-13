@@ -8,7 +8,11 @@
     "deploy:sepolia": "hardhat ignition deploy ./ignition/modules/TravelLog.ts --parameters ./ignition/parameters.json --network sepolia --deployment-id sepolia-v2",
     "register:sepolia": "hardhat run scripts/register-locations.ts --network sepolia",
     "check:sepolia": "hardhat run scripts/check-deployment.ts --network sepolia",
-    "export:shared": "hardhat run scripts/export-deployment.ts"
+    "export:shared": "hardhat run scripts/export-deployment.ts",
+    "fund:base-sepolia": "hardhat run scripts/fund-base-sepolia.ts --network sepolia",
+    "gas:coupon": "hardhat run --build-profile production scripts/measure-coupon-gas.ts",
+    "deploy:coupon": "hardhat run --build-profile production scripts/deploy-coupon.ts --network baseSepolia",
+    "export:coupon": "hardhat run scripts/export-coupon.ts"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-ignition": "^3.1.8",

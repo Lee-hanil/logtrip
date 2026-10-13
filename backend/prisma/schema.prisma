@@ -64,7 +64,7 @@ enum CouponOpStatus {
   failed
 }
 
-// 사진 인증 결과 (사진 없으면 null). 3a는 verified/rejected, 3b에서 pending(기준 이미지 유사도 애매) 추가 사용
+// 사진 인증 결과 (사진 없으면 null). pending은 분석 실패로 자동 재검사 대기
 enum VerifyStatus {
   verified
   pending
@@ -94,6 +94,7 @@ model User {
 
   sessions  Session[]
   stamps    Stamp[]
+  retakes   PhotoRetake[]
   ledger    FootprintLedger[]
   merchant  Merchant?
   couponOps CouponOp[]
@@ -161,6 +162,8 @@ model Place {
 
   stamps    Stamp[]
   merchants Merchant[]
+  embedding PlaceEmbedding?
+  retakes   PhotoRetake[]
 
   @@index([lat, lng])
   @@index([regionCode, type])
@@ -185,8 +188,15 @@ model Stamp {
   // 재인코딩한 사진의 64비트 dHash (근접 중복)
   imageDhash      BigInt?         @map("image_dhash")
   verifyStatus    VerifyStatus?   @map("verify_status")
-  // duplicate_exact | duplicate_near (3b: low_similarity 등)
+  // duplicate_exact | duplicate_near | low_similarity | screen_suspect | no_reference | analysis_failed | analysis_unavailable
   verifyReason    String?         @map("verify_reason")
+  // 기준 사진과의 CLIP 코사인 유사도 (기준 사진이 없거나 분석 실패면 null)
+  similarity      Float?
+  // 화면을 다시 찍은 사진일 확률 (0~1)
+  screenScore     Float?          @map("screen_score")
+  // 분석 실패(pending) 자동 재검사 횟수와 다음 시각
+  recheckCount    Int             @default(0) @map("recheck_count")
+  nextRecheckAt   DateTime?       @map("next_recheck_at")
   // 인증 검사 상세(중복 상대 도장 id, 해밍 거리 등)
   verification    Json?
   footprintStatus FootprintStatus @default(none) @map("footprint_status")
@@ -202,7 +212,33 @@ model Stamp {
   @@index([userId, kstDate])
   @@index([placeId, shared, createdAt])
   @@index([imageHash])
+  @@index([verifyStatus, nextRecheckAt])
   @@map("stamps")
+}
+
+// 장소 기준 사진(TourAPI 대표 이미지) 임베딩 캐시. URL이나 모델이 바뀌면 다시 계산
+model PlaceEmbedding {
+  placeId   Int      @id @map("place_id")
+  place     Place    @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  imageUrl  String   @map("image_url")
+  model     String
+  embedding Float[]
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("place_embeddings")
+}
+
+// 사진 재촬영 권유 횟수 (사용자·장소·KST 날짜별). 한도를 넘으면 도장만 기록
+model PhotoRetake {
+  userId  Int      @map("user_id")
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  placeId Int      @map("place_id")
+  place   Place    @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  kstDate DateTime @map("kst_date") @db.Date
+  count   Int      @default(0)
+
+  @@id([userId, placeId, kstDate])
+  @@map("photo_retakes")
 }
 
 model FootprintLedger {

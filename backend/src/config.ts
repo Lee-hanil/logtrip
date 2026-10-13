@@ -24,6 +24,13 @@ function positiveIntEnv(name: string, fallback: number): number {
   return Number.isInteger(value) && value > 0 ? value : fallback;
 }
 
+// 0~1 사이 숫자 환경변수 (사진 판정 기준값)
+function ratioEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  const value = Number(raw);
+  return raw && Number.isFinite(value) && value >= 0 && value <= 1 ? value : fallback;
+}
+
 export const config = {
   port: Number(process.env.PORT) || 4000,
   corsOrigin: process.env.CORS_ORIGIN || "http://localhost:3000",
@@ -52,4 +59,22 @@ export const config = {
   },
   // 지역 마스터: 한 지역에서 서로 다른 장소 N곳 (장소가 N보다 적은 지역은 전부)
   regionMasterCount: positiveIntEnv("REGION_MASTER_COUNT", 10),
+  // 사진 판정 (설계 4장). 기준값은 npm run photo:score로 실제 사진을 보고 조정
+  photoCheck: {
+    // 기준 사진과 CLIP 코사인 유사도가 이 값 이상이면 통과
+    similarityMin: ratioEnv("PHOTO_SIMILARITY_MIN", 0.7),
+    // 화면을 다시 찍은 사진일 확률이 이 값 이상이면 재촬영 권유
+    screenSuspectMin: ratioEnv("PHOTO_SCREEN_SUSPECT_MIN", 0.6),
+    // 분석(기준 사진 다운로드 포함) 시간 제한. 넘으면 발자국 보류 후 자동 재검사
+    timeoutMs: positiveIntEnv("PHOTO_ANALYSIS_TIMEOUT_MS", 8000),
+    referenceHosts: (process.env.REFERENCE_IMAGE_HOSTS || "tong.visitkorea.or.kr")
+      .split(",")
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean),
+  },
+  // 사용자·장소·KST 날짜별 재촬영 권유 최대 횟수
+  photoRetakeMax: positiveIntEnv("PHOTO_RETAKE_MAX", 2),
+  // 분석 실패(발자국 보류) 자동 재검사 간격과 최대 횟수
+  photoRecheckIntervalMs: positiveIntEnv("PHOTO_RECHECK_INTERVAL_MS", 5 * 60 * 1000),
+  photoRecheckMax: positiveIntEnv("PHOTO_RECHECK_MAX", 5),
 };

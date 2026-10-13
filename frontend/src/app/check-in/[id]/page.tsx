@@ -17,7 +17,7 @@ import { PageContainer } from "@/components/shell/PageContainer";
 import { PASSPORT_QUERY_KEY } from "@/hooks/usePassport";
 import { usePlace } from "@/hooks/usePlace";
 import { SESSION_QUERY_KEY, useSession } from "@/hooks/useSession";
-import { FOOTPRINT_REASON_TEXT } from "@/utils/footprint";
+import { footprintMessage } from "@/utils/footprint";
 import { calculateDistanceMeters } from "@/utils/haversine";
 
 type Coords = { lat: number; lng: number };
@@ -30,6 +30,12 @@ const STEPS: { key: Step; label: string }[] = [
   { key: "photo", label: "사진" },
   { key: "memo", label: "기록" },
 ];
+
+// 사진이 장소와 잘 맞지 않을 때 서버가 권하는 재촬영 (도장은 아직 없음)
+interface RetakeSuggestion {
+  message: string;
+  retakesLeft: number;
+}
 
 interface SubmitError {
   message: string;
@@ -69,6 +75,7 @@ function StepChips({ current }: { current: Step }) {
 /** 결과: 도장 slam + 발자국 +1 또는 못 받은 이유 + 오늘 남은 발자국 */
 function ResultView({ place, result }: { place: PlaceItem; result: CheckInResult }) {
   const timestamp = Math.floor(Date.parse(result.stamp.createdAt) / 1000);
+  const message = footprintMessage(result.footprint.status, result.footprint.reason, result.photo.reason);
   return (
     <div className="fixed inset-0 z-50 bg-bg flex items-center justify-center p-4 overflow-y-auto">
       <div className="w-full max-w-[400px] rounded-sheet bg-card border border-line p-8 text-center space-y-6">
@@ -96,10 +103,15 @@ function ResultView({ place, result }: { place: PlaceItem; result: CheckInResult
             발자국 +1
           </div>
         ) : (
-          result.footprint.reason && (
-            <p className="rounded-btn bg-bg px-4 py-3 text-sm text-ink leading-relaxed">
-              {FOOTPRINT_REASON_TEXT[result.footprint.reason]}
-            </p>
+          message && (
+            <div className="rounded-btn bg-bg px-4 py-3 space-y-1.5">
+              {result.footprint.status === "pending" && (
+                <span className="inline-flex h-6 px-2 rounded-full border border-line bg-card text-[11px] font-extrabold text-ink items-center">
+                  확인 중
+                </span>
+              )}
+              <p className="text-sm text-ink leading-relaxed">{message}</p>
+            </div>
           )
         )}
 
@@ -154,6 +166,7 @@ export default function CheckInPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<SubmitError | null>(null);
+  const [retake, setRetake] = useState<RetakeSuggestion | null>(null);
   const [result, setResult] = useState<CheckInResult | null>(null);
 
   const requestRealGps = () => {
@@ -259,16 +272,19 @@ export default function CheckInPage() {
     localStorage.setItem(MOCK_COORDS_KEY, JSON.stringify({ ...mock, placeId: place.id }));
   };
 
-  const submit = async () => {
+  // stampOnly: 재촬영 권유를 받고 "도장만 받기"를 고름 (발자국 없이 도장만)
+  const submit = async (stampOnly = false) => {
     if (!coords || submitting) return;
     setSubmitting(true);
     setSubmitError(null);
+    setRetake(null);
     const form = new FormData();
     form.append("placeId", String(place.id));
     form.append("lat", String(coords.lat));
     form.append("lng", String(coords.lng));
     form.append("memo", memo.trim());
     form.append("shared", String(shared));
+    if (stampOnly) form.append("stampOnly", "true");
     if (photo) form.append("photo", photo, "photo.jpg");
     try {
       const res = await fetch(`${BACKEND_URL}/check-ins`, {
@@ -281,6 +297,13 @@ export default function CheckInPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const code = typeof data.code === "string" ? data.code : "";
+        if (code === "RETAKE_SUGGESTED") {
+          setRetake({
+            message: typeof data.error === "string" ? data.error : "장소가 잘 보이게 다시 찍어볼래요?",
+            retakesLeft: typeof data.retakesLeft === "number" ? data.retakesLeft : 0,
+          });
+          return;
+        }
         setSubmitError({
           message: typeof data.error === "string" ? data.error : "도장을 찍지 못했어요. 다시 시도해 주세요.",
           step: code === "OUT_OF_RANGE" ? "location" : code === "INVALID_PHOTO" ? "photo" : null,
@@ -487,6 +510,36 @@ export default function CheckInPage() {
 
             {!photo && <p className="text-xs text-muted">사진 없이 찍어서 이번에는 도장만 받아요.</p>}
 
+            {retake && (
+              <div role="alert" className="rounded-btn bg-lemon/40 border border-lemon p-4 space-y-3">
+                <p className="text-sm font-semibold text-ink leading-relaxed">{retake.message}</p>
+                <p className="text-xs text-ink/70 tabular-nums">오늘 이 장소에서 {retake.retakesLeft}번 더 찍을 수 있어요.</p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void submit(true)}
+                    disabled={submitting}
+                    className="flex-1 h-11 rounded-btn border border-line bg-card text-sm font-semibold text-ink disabled:opacity-40"
+                  >
+                    도장만 받기
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRetake(null);
+                      setPhoto(null);
+                      setStep("photo");
+                    }}
+                    disabled={submitting}
+                    className="flex-1 h-11 rounded-btn bg-ink text-white text-sm font-extrabold disabled:opacity-40"
+                  >
+                    다시 찍기
+                  </button>
+                </div>
+                <p className="text-xs text-ink/70">도장만 받으면 이번에는 발자국이 없어요.</p>
+              </div>
+            )}
+
             {submitError && (
               <div role="alert" className="rounded-btn bg-bg p-3.5 space-y-2.5">
                 <p className="text-sm text-danger">{submitError.message}</p>
@@ -506,14 +559,16 @@ export default function CheckInPage() {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => void submit()}
-              disabled={submitting}
-              className="w-full py-4 rounded-btn bg-point text-white text-base font-extrabold disabled:opacity-40"
-            >
-              {submitting ? "도장을 찍는 중이에요" : "도장 찍기"}
-            </button>
+            {!retake && (
+              <button
+                type="button"
+                onClick={() => void submit()}
+                disabled={submitting}
+                className="w-full py-4 rounded-btn bg-point text-white text-base font-extrabold disabled:opacity-40"
+              >
+                {submitting ? "사진을 확인하고 도장을 찍는 중이에요" : "도장 찍기"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setStep("photo")}

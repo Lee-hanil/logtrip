@@ -48,7 +48,7 @@ export interface Passport {
   places: PassportPlace[];
   regions: RegionMastery[];
   totals: { stamps: number; places: number; masteredRegions: number };
-  footprints: { balance: number; today: FootprintToday };
+  footprints: { balance: number; pending: number; today: FootprintToday };
 }
 
 export async function getPassport(db: Db, userId: number, nowMs: number, masterCount: number): Promise<Passport> {
@@ -95,6 +95,11 @@ export async function getPassport(db: Db, userId: number, nowMs: number, masterC
       places: places.length,
       masteredRegions: regions.filter((r) => r.mastered).length,
     },
-    footprints: { balance: await footprintBalance(db, userId), today: await footprintToday(db, userId, nowMs) },
+    footprints: {
+      balance: await footprintBalance(db, userId),
+      // 사진 확인 중(자동 재검사)이라 아직 잔액에 없는 발자국
+      pending: await db.stamp.count({ where: { userId, footprintStatus: "pending" } }),
+      today: await footprintToday(db, userId, nowMs),
+    },
   };
 }

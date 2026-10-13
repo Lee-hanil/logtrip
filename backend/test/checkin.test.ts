@@ -3,97 +3,12 @@ import { after, beforeEach, describe, it } from "node:test";
 import request from "supertest";
 import sharp from "sharp";
 
-import { createApp } from "../src/app.js";
-import { createSession } from "../src/services/auth.js";
 import { DAILY_FOOTPRINT_LIMIT } from "../src/services/checkin.js";
-import type { UploadToIpfsFn } from "../src/services/ipfs.js";
 import { computeDhash, DHASH_NEAR_DISTANCE, hammingDistance } from "../src/services/photo.js";
+import { BASE, DAY_MS, at, blockImage, checkIn, makeUser, setup } from "./helpers/checkin.js";
 import { addPlace, resetPlaces, resetUsers, testDb } from "./helpers/testDb.js";
 
 after(() => testDb.$disconnect());
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-// KST 2026-10-13 12:00
-const NOON_KST = Date.parse("2026-10-13T03:00:00Z");
-
-// 서울 시청 근처 (서로 1km 이상 떨어진 장소들을 만들 때 기준)
-const BASE = { lat: 37.5665, lng: 126.978 };
-const at = (i: number) => ({ lat: BASE.lat + i * 0.01, lng: BASE.lng });
-
-// 8×8 무작위 회색 칸을 256px로 키운 PNG. seed가 같으면 같은 그림
-async function blockImage(seed: number): Promise<Buffer> {
-  let x = seed * 2654435761 + 1;
-  const rand = () => {
-    x = (x * 1103515245 + 12345) % 2147483648;
-    return x / 2147483648;
-  };
-  const raw = Buffer.alloc(8 * 8 * 3);
-  for (let i = 0; i < 64; i++) raw.fill(Math.floor(rand() * 256), i * 3, i * 3 + 3);
-  return sharp(raw, { raw: { width: 8, height: 8, channels: 3 } })
-    .resize(256, 256, { kernel: "nearest" })
-    .png()
-    .toBuffer();
-}
-
-function setup(options: { rateLimit?: number; masterCount?: number; upload?: UploadToIpfsFn } = {}) {
-  const clock = { now: NOON_KST };
-  const uploads: Buffer[] = [];
-  let cidSeq = 0;
-  const uploadToIpfs: UploadToIpfsFn =
-    options.upload ??
-    (async ({ buffer }) => {
-      uploads.push(buffer);
-      cidSeq += 1;
-      return { cid: `bafytest${cidSeq}` };
-    });
-  const app = createApp(
-    {
-      checkInRateLimit: { windowMs: 60_000, limit: options.rateLimit ?? 1000 },
-      regionMasterCount: options.masterCount ?? 10,
-    },
-    { db: testDb, now: () => clock.now, uploadToIpfs }
-  );
-  return { app, clock, uploads };
-}
-
-let userSeq = 0;
-async function makeUser(nickname = "여행자") {
-  userSeq += 1;
-  const user = await testDb.user.create({
-    data: {
-      provider: "kakao",
-      providerUserId: `u${userSeq}`,
-      nickname,
-      walletAddress: `0x${userSeq.toString(16).padStart(40, "0")}`,
-      encryptedKey: "v1:secret",
-    },
-  });
-  const { token } = await createSession(testDb, user.id, NOON_KST);
-  return { id: user.id, cookie: `lt_session=${token}` };
-}
-
-interface CheckInFields {
-  placeId: number;
-  lat: number;
-  lng: number;
-  memo?: string;
-  shared?: boolean;
-  photo?: Buffer;
-}
-
-function checkIn(app: ReturnType<typeof setup>["app"], cookie: string, fields: CheckInFields) {
-  let req = request(app)
-    .post("/check-ins")
-    .set("Cookie", cookie)
-    .set("X-LogTrip-Client", "web")
-    .field("placeId", String(fields.placeId))
-    .field("lat", String(fields.lat))
-    .field("lng", String(fields.lng))
-    .field("memo", fields.memo ?? "")
-    .field("shared", String(fields.shared ?? false));
-  if (fields.photo) req = req.attach("photo", fields.photo, { filename: "shot.png", contentType: "image/png" });
-  return req;
-}
 
 beforeEach(async () => {
   await resetUsers();
@@ -172,8 +87,8 @@ describe("POST /check-ins 발자국 규칙", () => {
     assert.equal(res.status, 201);
     assert.equal(res.body.stamp.memo, "돌담길");
     assert.equal(res.body.stamp.photoCid, null);
-    assert.deepEqual(res.body.footprint, { granted: false, reason: "no_photo" });
-    assert.deepEqual(res.body.photo, { status: null, reason: null });
+    assert.deepEqual(res.body.footprint, { status: "none", granted: false, reason: "no_photo" });
+    assert.deepEqual(res.body.photo, { status: null, reason: null, similarity: null, screenScore: null });
     assert.equal(res.body.balance, 0);
     assert.equal(res.body.today.remaining, DAILY_FOOTPRINT_LIMIT);
     assert.equal(uploads.length, 0);
@@ -187,8 +102,10 @@ describe("POST /check-ins 발자국 규칙", () => {
 
     const first = await checkIn(app, user.cookie, { placeId: place.id, ...BASE, photo: await blockImage(1) });
     assert.equal(first.status, 201);
-    assert.deepEqual(first.body.footprint, { granted: true, reason: null });
-    assert.deepEqual(first.body.photo, { status: "verified", reason: null });
+    assert.deepEqual(first.body.footprint, { status: "granted", granted: true, reason: null });
+    // 기준 사진이 없는 장소라 no_reference로 통과
+    assert.equal(first.body.photo.status, "verified");
+    assert.equal(first.body.photo.reason, "no_reference");
     assert.equal(first.body.stamp.photoCid, "bafytest1");
     assert.equal(first.body.balance, 1);
     assert.equal(first.body.today.remaining, DAILY_FOOTPRINT_LIMIT - 1);
@@ -196,7 +113,7 @@ describe("POST /check-ins 발자국 규칙", () => {
     clock.now += DAY_MS;
     const second = await checkIn(app, user.cookie, { placeId: place.id, ...BASE, photo: await blockImage(2) });
     assert.equal(second.status, 201);
-    assert.deepEqual(second.body.footprint, { granted: false, reason: "revisit" });
+    assert.deepEqual(second.body.footprint, { status: "none", granted: false, reason: "revisit" });
     assert.equal(second.body.stamp.photoCid, "bafytest2"); // 통과한 사진은 올라감
     assert.equal(second.body.balance, 1);
     assert.equal(await testDb.stamp.count(), 2);
@@ -229,7 +146,7 @@ describe("POST /check-ins 발자국 규칙", () => {
     }
     const seventh = await checkIn(app, user.cookie, { placeId: places[6].id, ...at(6), photo: await blockImage(16) });
     assert.equal(seventh.status, 201);
-    assert.deepEqual(seventh.body.footprint, { granted: false, reason: "daily_limit" });
+    assert.deepEqual(seventh.body.footprint, { status: "none", granted: false, reason: "daily_limit" });
     assert.deepEqual(seventh.body.today, { used: 6, limit: 6, remaining: 0 });
     assert.equal(seventh.body.balance, 6);
 
@@ -270,8 +187,9 @@ describe("POST /check-ins 사진 검사", () => {
     assert.equal((await checkIn(app, alice.cookie, { placeId: p1.id, ...at(0), photo })).body.footprint.granted, true);
     const res = await checkIn(app, bob.cookie, { placeId: p2.id, ...at(1), photo });
     assert.equal(res.status, 201);
-    assert.deepEqual(res.body.footprint, { granted: false, reason: "photo_rejected" });
-    assert.deepEqual(res.body.photo, { status: "rejected", reason: "duplicate_exact" });
+    assert.deepEqual(res.body.footprint, { status: "none", granted: false, reason: "photo_rejected" });
+    assert.equal(res.body.photo.status, "rejected");
+    assert.equal(res.body.photo.reason, "duplicate_exact");
     assert.equal(res.body.stamp.photoCid, null);
     assert.equal(uploads.length, 1);
 
@@ -296,7 +214,7 @@ describe("POST /check-ins 사진 검사", () => {
     assert.equal((await checkIn(app, user.cookie, { placeId: places[0].id, ...at(0), photo: original })).body.footprint.granted, true);
 
     const own = await checkIn(app, user.cookie, { placeId: places[1].id, ...at(1), photo: original });
-    assert.deepEqual(own.body.photo, { status: "rejected", reason: "duplicate_exact" });
+    assert.equal(own.body.photo.reason, "duplicate_exact");
 
     const near = await request(app)
       .post("/check-ins")
@@ -307,7 +225,8 @@ describe("POST /check-ins 사진 검사", () => {
       .field("lng", String(at(2).lng))
       .attach("photo", recompressed, { filename: "shot.jpg", contentType: "image/jpeg" });
     assert.equal(near.status, 201);
-    assert.deepEqual(near.body.photo, { status: "rejected", reason: "duplicate_near" });
+    assert.equal(near.body.photo.status, "rejected");
+    assert.equal(near.body.photo.reason, "duplicate_near");
     assert.equal(near.body.footprint.reason, "photo_rejected");
   });
 

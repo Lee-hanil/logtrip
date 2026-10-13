@@ -82,6 +82,14 @@ export interface MerchantApplication {
 // v3 체크인 (POST /check-ins)
 export type FootprintReason = "no_photo" | "photo_rejected" | "revisit" | "daily_limit";
 export type VerifyStatus = "verified" | "pending" | "rejected";
+export type VerifyReason =
+  | "duplicate_exact"
+  | "duplicate_near"
+  | "low_similarity"
+  | "screen_suspect"
+  | "no_reference"
+  | "analysis_failed"
+  | "analysis_unavailable";
 export type FootprintStatus = "none" | "pending" | "granted" | "rejected";
 
 export interface FootprintToday {
@@ -102,8 +110,9 @@ export interface CheckInResult {
     shared: boolean;
     memo: string;
   };
-  footprint: { granted: boolean; reason: FootprintReason | null };
-  photo: { status: VerifyStatus | null; reason: "duplicate_exact" | "duplicate_near" | null };
+  // pending: 사진 분석이 늦어져 자동 재검사 중 / rejected: 사진 판정으로 미지급
+  footprint: { status: FootprintStatus; granted: boolean; reason: FootprintReason | null };
+  photo: { status: VerifyStatus | null; reason: VerifyReason | null; similarity: number | null; screenScore: number | null };
   today: FootprintToday;
   balance: number;
 }
@@ -116,6 +125,7 @@ export type CheckInErrorCode =
   | "INVALID_PHOTO"
   | "PHOTO_UNAVAILABLE"
   | "UPLOAD_FAILED"
+  | "RETAKE_SUGGESTED"
   | "RATE_LIMITED"
   | "INVALID_INPUT";
 
@@ -145,7 +155,8 @@ export interface Passport {
   places: PassportPlace[];
   regions: RegionMastery[];
   totals: { stamps: number; places: number; masteredRegions: number };
-  footprints: { balance: number; today: FootprintToday };
+  // pending: 사진 확인 중이라 아직 잔액에 없는 발자국
+  footprints: { balance: number; pending: number; today: FootprintToday };
 }
 
 // GET /me/stamps
@@ -156,6 +167,7 @@ export interface MyStamp {
   shared: boolean;
   photoCid: string | null;
   verifyStatus: VerifyStatus | null;
+  verifyReason: VerifyReason | null;
   footprintStatus: FootprintStatus;
   footprintReason: FootprintReason | null;
   placeId: number;
@@ -182,6 +194,27 @@ export interface FeedItem {
   memo: string;
   photoCid: string | null;
   createdAt: string;
+}
+
+// GET /admin/verifications (운영자 보기 전용)
+export interface AdminVerification {
+  id: number;
+  createdAt: string;
+  userId: number;
+  nickname: string;
+  placeId: number;
+  placeName: string;
+  regionCode: string;
+  referenceImageUrl: string | null;
+  photoCid: string | null;
+  similarity: number | null;
+  screenScore: number | null;
+  verifyStatus: VerifyStatus | null;
+  verifyReason: VerifyReason | null;
+  footprintStatus: FootprintStatus;
+  footprintReason: FootprintReason | null;
+  recheckCount: number;
+  stampOnly: boolean;
 }
 
 export interface Page<T> {

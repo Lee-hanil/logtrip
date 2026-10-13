@@ -31,7 +31,7 @@ function formatWindow(ms) {
 /**
  * v3 도장과 발자국: 체크인, 여권, 발자국 내역, 피드 공개 설정, 장소별 피드
  */
-export function createStampRouter({ db, now, uploadToIpfs, regionMasterCount, checkInRateLimit }) {
+export function createStampRouter({ db, now, uploadToIpfs, photoCheck, retakeMax, recheckIntervalMs, regionMasterCount, checkInRateLimit, }) {
     const router = Router();
     const requireDb = (_req, res, next) => {
         if (!db) {
@@ -56,7 +56,7 @@ export function createStampRouter({ db, now, uploadToIpfs, regionMasterCount, ch
         storage: multer.memoryStorage(),
         limits: { fileSize: MAX_PHOTO_BYTES, files: 1, fields: 10 },
     }).single("photo");
-    // POST /check-ins (multipart: placeId, lat, lng, memo, shared, photo?)
+    // POST /check-ins (multipart: placeId, lat, lng, memo, shared, stampOnly, photo?)
     router.post("/check-ins", requireDb, requireAuth, requireClientHeader, checkInLimiter, (req, res, next) => {
         photoUpload(req, res, (multerErr) => {
             if (multerErr instanceof multer.MulterError) {
@@ -88,17 +88,20 @@ export function createStampRouter({ db, now, uploadToIpfs, regionMasterCount, ch
                 res.status(400).json({ code: "INVALID_INPUT", error: `메모는 ${MEMO_MAX_LENGTH}자까지 쓸 수 있어요.` });
                 return;
             }
-            if (body.shared !== undefined && body.shared !== "true" && body.shared !== "false") {
-                res.status(400).json({ code: "INVALID_INPUT", error: "shared는 true 또는 false여야 해요." });
-                return;
+            for (const flag of ["shared", "stampOnly"]) {
+                if (body[flag] !== undefined && body[flag] !== "true" && body[flag] !== "false") {
+                    res.status(400).json({ code: "INVALID_INPUT", error: `${flag}는 true 또는 false여야 해요.` });
+                    return;
+                }
             }
-            checkIn(db, { uploadToIpfs, nowMs: now() }, {
+            checkIn(db, { uploadToIpfs, nowMs: now(), photoCheck, retakeMax, recheckIntervalMs }, {
                 userId: getUser(res).id,
                 placeId,
                 lat,
                 lng,
                 memo,
                 shared: body.shared === "true",
+                stampOnly: body.stampOnly === "true",
                 photo: req.file?.buffer ?? null,
             })
                 .then((result) => {
@@ -140,6 +143,7 @@ export function createStampRouter({ db, now, uploadToIpfs, regionMasterCount, ch
                 shared: true,
                 photoCid: true,
                 verifyStatus: true,
+                verifyReason: true,
                 footprintStatus: true,
                 footprintReason: true,
                 place: { select: { id: true, name: true, type: true, regionCode: true } },
@@ -165,6 +169,8 @@ export function createStampRouter({ db, now, uploadToIpfs, regionMasterCount, ch
             return;
         }
         const userId = getUser(res).id;
+        // 사진 확인 중(자동 재검사)이라 아직 잔액에 없는 발자국 수
+        const pendingCount = await db.stamp.count({ where: { userId, footprintStatus: "pending" } });
         const rows = await db.footprintLedger.findMany({
             where: { userId, ...(page.cursor ? { id: { lt: page.cursor } } : {}) },
             orderBy: { id: "desc" },
@@ -179,6 +185,7 @@ export function createStampRouter({ db, now, uploadToIpfs, regionMasterCount, ch
         });
         res.json({
             balance: await footprintBalance(db, userId),
+            pendingCount,
             items: rows.map((row) => ({
                 id: row.id,
                 kind: row.kind,
