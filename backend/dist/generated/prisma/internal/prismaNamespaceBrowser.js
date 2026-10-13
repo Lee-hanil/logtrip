@@ -112,6 +112,8 @@ export const PlaceScalarFieldEnum = {
     isMasterSpot: 'isMasterSpot',
     legacyLocationId: 'legacyLocationId',
     tourapiModifiedAt: 'tourapiModifiedAt',
+    hidden: 'hidden',
+    hiddenReason: 'hiddenReason',
     syncedAt: 'syncedAt',
     createdAt: 'createdAt'
 };
@@ -222,10 +224,13 @@ export const AnchorScalarFieldEnum = {
 export const SyncRunScalarFieldEnum = {
     id: 'id',
     kind: 'kind',
+    contentTypeId: 'contentTypeId',
     regionCode: 'regionCode',
     nextPage: 'nextPage',
     totalCount: 'totalCount',
     upserted: 'upserted',
+    skipped: 'skipped',
+    hidden: 'hidden',
     status: 'status',
     lastError: 'lastError',
     startedAt: 'startedAt',

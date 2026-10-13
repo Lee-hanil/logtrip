@@ -157,6 +157,10 @@ model Place {
   // v2 locations.json id. v2 체크인 연결용이며 7단계에서 제거
   legacyLocationId  Int?      @unique @map("legacy_location_id")
   tourapiModifiedAt String?   @map("tourapi_modified_at")
+  // 수집 기준에서 빠진 장소는 지우지 않고 숨김 (도장 기록 보존). 지도·지역 개수·새 체크인에서 빠짐
+  hidden            Boolean   @default(false)
+  // no_image: 대표 이미지 없는 관광지·문화시설 (사진 인증 기준 이미지가 없음)
+  hiddenReason      String?   @map("hidden_reason")
   syncedAt          DateTime  @map("synced_at")
   createdAt         DateTime  @default(now()) @map("created_at")
 
@@ -168,6 +172,7 @@ model Place {
   @@index([lat, lng])
   @@index([regionCode, type])
   @@index([type, eventEnd])
+  @@index([hidden])
   @@map("places")
 }
 
@@ -364,16 +369,22 @@ model Anchor {
 model SyncRun {
   id         Int        @id @default(autoincrement())
   kind       PlaceType
+  // 12 관광지, 14 문화시설, 15 축제 (null은 1단계 기록)
+  contentTypeId Int?    @map("content_type_id")
   // null이면 전국
   regionCode String?    @map("region_code")
   nextPage   Int        @default(1) @map("next_page")
   totalCount Int?       @map("total_count")
   upserted   Int        @default(0)
+  // 제외 사유별 개수 { no_image, no_coords, unknown_region, no_period, invalid }
+  skipped    Json?
+  // 이미 있던 장소를 기준에서 빠져 숨긴 수
+  hidden     Int        @default(0)
   status     SyncStatus @default(running)
   lastError  String?    @map("last_error")
   startedAt  DateTime   @default(now()) @map("started_at")
   finishedAt DateTime?  @map("finished_at")
 
-  @@index([kind, regionCode, status])
+  @@index([kind, contentTypeId, regionCode, status])
   @@map("sync_runs")
 }

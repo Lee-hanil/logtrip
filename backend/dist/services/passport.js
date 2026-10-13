@@ -1,12 +1,12 @@
 import { footprintBalance, footprintToday } from "./checkin.js";
 /**
  * 지역 마스터: 한 지역에서 서로 다른 장소(관광지·축제) masterCount곳에 도장을 받으면 마스터.
- * 장소가 masterCount보다 적은 지역은 전부. 쿠폰 SPECIAL 조건도 이 함수로 계산합니다.
+ * 장소가 masterCount보다 적은 지역은 전부. 목표 수는 숨기지 않은 장소 기준, 이미 받은 도장은 숨긴 장소여도 셈. 쿠폰 SPECIAL 조건도 이 함수로 계산합니다.
  */
 export async function getRegionMastery(db, userId, masterCount) {
     const rows = await db.$queryRaw `
     SELECT r.code, r.short_name,
-      (SELECT count(*) FROM places p WHERE p.region_code = r.code) AS place_count,
+      (SELECT count(*) FROM places p WHERE p.region_code = r.code AND NOT p.hidden) AS place_count,
       (SELECT count(DISTINCT s.place_id) FROM stamps s JOIN places p ON p.id = s.place_id
         WHERE s.user_id = ${userId} AND p.region_code = r.code) AS stamped
     FROM regions r

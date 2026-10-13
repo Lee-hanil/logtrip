@@ -34,6 +34,7 @@ export async function addPlace(fields: {
   eventEnd?: string;
   imageUrl?: string | null;
   legacyLocationId?: number;
+  hidden?: boolean;
 }) {
   seq += 1;
   return testDb.place.create({
@@ -50,6 +51,8 @@ export async function addPlace(fields: {
       eventStart: fields.eventStart ? new Date(`${fields.eventStart}T00:00:00Z`) : null,
       eventEnd: fields.eventEnd ? new Date(`${fields.eventEnd}T00:00:00Z`) : null,
       legacyLocationId: fields.legacyLocationId ?? null,
+      hidden: fields.hidden ?? false,
+      hiddenReason: fields.hidden ? "no_image" : null,
       syncedAt: new Date(),
     },
   });

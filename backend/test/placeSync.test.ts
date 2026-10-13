@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { after, beforeEach, describe, it } from "node:test";
 
 import { linkLegacyLocations, nameSimilarity } from "../src/services/legacyLink.js";
-import { mapTourApiItem, syncPlaces } from "../src/services/placeSync.js";
+import {
+  estimateSync,
+  hidePlacesWithoutImage,
+  isRecentlyDone,
+  mapTourApiItem,
+  syncPlaces,
+  type PlaceFields,
+} from "../src/services/placeSync.js";
 import {
   TourApiAuthError,
   TourApiQuotaError,
@@ -12,7 +19,7 @@ import {
   type TourApiItem,
 } from "../src/services/tourapi.js";
 import type { LocationItem } from "../src/types.js";
-import { addPlace, resetPlaces, testDb } from "./helpers/testDb.js";
+import { addPlace, resetPlaces, resetUsers, testDb } from "./helpers/testDb.js";
 
 const NOW = Date.parse("2026-10-13T03:00:00Z");
 const REGIONS = new Set(["11", "26"]);
@@ -98,9 +105,14 @@ describe("TourAPI 응답 해석", () => {
 });
 
 describe("TourAPI 항목 → places", () => {
+  const rowOf = (result: ReturnType<typeof mapTourApiItem>): PlaceFields => {
+    assert.ok("row" in result, JSON.stringify(result));
+    return result.row;
+  };
+  const skipOf = (result: ReturnType<typeof mapTourApiItem>) => ("skip" in result ? result.skip : null);
+
   it("좌표·지역·이미지(https)·주소를 옮김", () => {
-    const row = mapTourApiItem(item(1, { addr2: "(세종로)" }), "attraction", REGIONS);
-    assert.ok(row);
+    const row = rowOf(mapTourApiItem(item(1, { addr2: "(세종로)" }), "attraction", REGIONS));
     assert.equal(row.lat, 37.5796);
     assert.equal(row.lng, 126.977);
     assert.equal(row.regionCode, "11");
@@ -109,13 +121,23 @@ describe("TourAPI 항목 → places", () => {
     assert.equal(row.address, "서울특별시 종로구 (세종로)");
   });
 
-  it("좌표 없음, 모르는 지역, 기간 없는 축제는 건너뜀", () => {
-    assert.equal(mapTourApiItem(item(1, { mapx: "", mapy: "" }), "attraction", REGIONS), null);
-    assert.equal(mapTourApiItem(item(1, { mapx: "0", mapy: "0" }), "attraction", REGIONS), null);
-    assert.equal(mapTourApiItem(item(1, { lDongRegnCd: "99" }), "attraction", REGIONS), null);
-    assert.equal(mapTourApiItem(item(1, { contenttypeid: "15" }), "festival", REGIONS), null);
-    const festival = mapTourApiItem(item(2, { contenttypeid: "15", eventstartdate: "20261016", eventenddate: "20261018" }), "festival", REGIONS);
-    assert.equal(festival?.eventStart?.toISOString(), "2026-10-16T00:00:00.000Z");
+  it("제외 사유: 좌표 없음, 모르는 지역, 기간 없는 축제, id·이름 없음", () => {
+    assert.equal(skipOf(mapTourApiItem(item(1, { mapx: "", mapy: "" }), "attraction", REGIONS)), "no_coords");
+    assert.equal(skipOf(mapTourApiItem(item(1, { mapx: "0", mapy: "0" }), "attraction", REGIONS)), "no_coords");
+    assert.equal(skipOf(mapTourApiItem(item(1, { lDongRegnCd: "99" }), "attraction", REGIONS)), "unknown_region");
+    assert.equal(skipOf(mapTourApiItem(item(1, { contenttypeid: "15" }), "festival", REGIONS)), "no_period");
+    assert.equal(skipOf(mapTourApiItem(item(1, { title: " " }), "attraction", REGIONS)), "invalid");
+    const festival = rowOf(mapTourApiItem(item(2, { contenttypeid: "15", eventstartdate: "20261016", eventenddate: "20261018" }), "festival", REGIONS));
+    assert.equal(festival.eventStart?.toISOString(), "2026-10-16T00:00:00.000Z");
+  });
+
+  it("대표 이미지 없는 관광지·문화시설은 no_image로 제외, 축제는 이미지 없어도 저장", () => {
+    assert.equal(skipOf(mapTourApiItem(item(1, { firstimage: "" }), "attraction", REGIONS)), "no_image");
+    assert.equal(skipOf(mapTourApiItem(item(1, { contenttypeid: "14", firstimage: " " }), "attraction", REGIONS)), "no_image");
+    const festival = rowOf(
+      mapTourApiItem(item(2, { contenttypeid: "15", firstimage: "", eventstartdate: "20261016", eventenddate: "20261018" }), "festival", REGIONS)
+    );
+    assert.equal(festival.imageUrl, null);
   });
 });
 
@@ -125,7 +147,7 @@ describe("syncPlaces", () => {
   it("페이지를 끝까지 받아 저장하고, 다시 받으면 TourAPI ID 기준으로 갱신", async () => {
     const items = [1, 2, 3, 4, 5].map((id) => item(id));
     const { fetchPage, calls } = fakeFetch(items);
-    const result = await syncPlaces({ db: testDb, fetchPage, kind: "attraction", pageSize: 2, delayMs: 0, nowMs: NOW });
+    const result = await syncPlaces({ db: testDb, fetchPage, target: "attraction", pageSize: 2, delayMs: 0, nowMs: NOW });
     assert.equal(result.done, true);
     assert.equal(result.pages, 3);
     assert.equal(await testDb.place.count(), 5);
@@ -135,7 +157,7 @@ describe("syncPlaces", () => {
     // 반경은 운영자가 바꾼 값을 유지
     await testDb.place.update({ where: { tourapiId: "1" }, data: { radiusMeter: 80 } });
     const renamed = [item(1, { title: "새 이름" }), ...items.slice(1)];
-    await syncPlaces({ db: testDb, fetchPage: fakeFetch(renamed).fetchPage, kind: "attraction", pageSize: 2, delayMs: 0, nowMs: NOW });
+    await syncPlaces({ db: testDb, fetchPage: fakeFetch(renamed).fetchPage, target: "attraction", pageSize: 2, delayMs: 0, nowMs: NOW });
     assert.equal(await testDb.place.count(), 5);
     const first = await testDb.place.findUniqueOrThrow({ where: { tourapiId: "1" } });
     assert.equal(first.name, "새 이름");
@@ -146,7 +168,7 @@ describe("syncPlaces", () => {
     const items = [1, 2, 3, 4, 5].map((id) => item(id));
     const first = fakeFetch(items, { failAt: 2, error: new TourApiQuotaError("limit") });
     await assert.rejects(
-      syncPlaces({ db: testDb, fetchPage: first.fetchPage, kind: "attraction", pageSize: 2, delayMs: 0, nowMs: NOW }),
+      syncPlaces({ db: testDb, fetchPage: first.fetchPage, target: "attraction", pageSize: 2, delayMs: 0, nowMs: NOW }),
       TourApiQuotaError
     );
     const run = await testDb.syncRun.findFirstOrThrow();
@@ -156,7 +178,7 @@ describe("syncPlaces", () => {
     assert.equal(await testDb.place.count(), 2);
 
     const second = fakeFetch(items);
-    const result = await syncPlaces({ db: testDb, fetchPage: second.fetchPage, kind: "attraction", pageSize: 2, delayMs: 0, nowMs: NOW });
+    const result = await syncPlaces({ db: testDb, fetchPage: second.fetchPage, target: "attraction", pageSize: 2, delayMs: 0, nowMs: NOW });
     assert.deepEqual(second.calls.map((c) => c.pageNo), ["2", "3"]);
     assert.equal(result.done, true);
     assert.equal(await testDb.place.count(), 5);
@@ -165,11 +187,11 @@ describe("syncPlaces", () => {
 
   it("시·도 하나만: lDongRegnCd를 보내고 실행 기록도 지역별로", async () => {
     const { fetchPage, calls } = fakeFetch([item(1)]);
-    await syncPlaces({ db: testDb, fetchPage, kind: "attraction", regionCode: "11", pageSize: 10, delayMs: 0, nowMs: NOW });
+    await syncPlaces({ db: testDb, fetchPage, target: "attraction", regionCode: "11", pageSize: 10, delayMs: 0, nowMs: NOW });
     assert.equal(calls[0].lDongRegnCd, "11");
     assert.equal((await testDb.syncRun.findFirstOrThrow()).regionCode, "11");
     await assert.rejects(
-      syncPlaces({ db: testDb, fetchPage, kind: "attraction", regionCode: "99", pageSize: 10, delayMs: 0, nowMs: NOW }),
+      syncPlaces({ db: testDb, fetchPage, target: "attraction", regionCode: "99", pageSize: 10, delayMs: 0, nowMs: NOW }),
       /99/
     );
   });
@@ -186,12 +208,140 @@ describe("syncPlaces", () => {
         pageNo: 1,
       };
     }) as FetchPageFn;
-    await syncPlaces({ db: testDb, fetchPage, kind: "festival", pageSize: 10, delayMs: 0, nowMs: NOW });
+    await syncPlaces({ db: testDb, fetchPage, target: "festival", pageSize: 10, delayMs: 0, nowMs: NOW });
     assert.equal(op, "searchFestival2");
     assert.equal(calls[0].eventStartDate, "20260715");
     const place = await testDb.place.findUniqueOrThrow({ where: { tourapiId: "7" } });
     assert.equal(place.type, "festival");
     assert.equal(place.radiusMeter, 500);
+  });
+});
+
+describe("전국 수집 기준: 문화시설, 이미지, 숨김, 재개", () => {
+  beforeEach(async () => {
+    await resetUsers();
+    await resetPlaces();
+  });
+
+  it("문화시설은 contentTypeId 14로 받아 명소(attraction)로 저장, 실행 기록은 관광지와 따로", async () => {
+    const { fetchPage, calls } = fakeFetch([item(1, { contenttypeid: "14" })]);
+    await syncPlaces({ db: testDb, fetchPage, target: "culture", regionCode: "11", pageSize: 10, delayMs: 0, nowMs: NOW });
+    assert.equal(calls[0].contentTypeId, "14");
+    const place = await testDb.place.findUniqueOrThrow({ where: { tourapiId: "1" } });
+    assert.equal(place.type, "attraction");
+    assert.equal(place.contentTypeId, 14);
+    const run = await testDb.syncRun.findFirstOrThrow();
+    assert.equal(run.contentTypeId, 14);
+    assert.equal(await isRecentlyDone(testDb, "culture", "11", NOW - 1000), true);
+    assert.equal(await isRecentlyDone(testDb, "attraction", "11", NOW - 1000), false);
+    assert.equal(await isRecentlyDone(testDb, "culture", "26", NOW - 1000), false);
+  });
+
+  it("이미지 없는 항목은 저장 안 하고 사유별로 기록, 이미 있던 장소는 숨김(도장 보존), 이미지가 생기면 다시 보임", async () => {
+    // 1단계에서 받은 장소에 도장이 찍혀 있음
+    const old = await addPlace({ name: "옛 장소", lat: 37.5796, lng: 126.977, imageUrl: "https://tong.visitkorea.or.kr/old.jpg" });
+    await testDb.place.update({ where: { id: old.id }, data: { tourapiId: "1" } });
+    const user = await testDb.user.create({ data: { provider: "kakao", providerUserId: "k1", nickname: "여행자" } });
+    await testDb.stamp.create({
+      data: { userId: user.id, placeId: old.id, kstDate: new Date("2026-10-12T00:00:00Z"), distanceMeter: 10, memo: "" },
+    });
+
+    const items = [item(1, { firstimage: "" }), item(2, { firstimage: "" }), item(3), item(4, { mapx: "" })];
+    const result = await syncPlaces({ db: testDb, fetchPage: fakeFetch(items).fetchPage, target: "attraction", pageSize: 10, delayMs: 0, nowMs: NOW });
+    assert.deepEqual(result.skipped, { no_image: 2, no_coords: 1 });
+    assert.equal(result.upserted, 1);
+    assert.equal(result.hidden, 1);
+    const run = await testDb.syncRun.findFirstOrThrow();
+    assert.deepEqual(run.skipped, { no_image: 2, no_coords: 1 });
+    assert.equal(run.hidden, 1);
+
+    const hidden = await testDb.place.findUniqueOrThrow({ where: { tourapiId: "1" } });
+    assert.equal(hidden.hidden, true);
+    assert.equal(hidden.hiddenReason, "no_image");
+    assert.equal(await testDb.stamp.count({ where: { placeId: old.id } }), 1);
+    assert.equal(await testDb.place.findUnique({ where: { tourapiId: "2" } }), null);
+
+    // 다음 수집에서 이미지가 생기면 다시 보임
+    await syncPlaces({ db: testDb, fetchPage: fakeFetch([item(1)]).fetchPage, target: "attraction", pageSize: 10, delayMs: 0, nowMs: NOW });
+    const back = await testDb.place.findUniqueOrThrow({ where: { tourapiId: "1" } });
+    assert.equal(back.hidden, false);
+    assert.equal(back.hiddenReason, null);
+  });
+
+  it("hidePlacesWithoutImage: 이미지 없는 명소만 숨기고 축제는 그대로", async () => {
+    await addPlace({ name: "이미지 없음", lat: 37.5, lng: 127 });
+    await addPlace({ name: "이미지 있음", lat: 37.5, lng: 127, imageUrl: "https://tong.visitkorea.or.kr/a.jpg" });
+    await addPlace({ name: "축제", lat: 37.5, lng: 127, type: "festival", eventStart: "2026-10-01", eventEnd: "2026-10-20" });
+    assert.equal(await hidePlacesWithoutImage(testDb), 1);
+    assert.equal(await hidePlacesWithoutImage(testDb), 0);
+    assert.deepEqual(
+      (await testDb.place.findMany({ where: { hidden: true }, select: { name: true } })).map((p) => p.name),
+      ["이미지 없음"]
+    );
+  });
+
+  it("호출 한도(beforeCall)에 닿으면 running으로 멈추고, 다음 실행이 이어 받으며 제외 수도 누적", async () => {
+    const items = [item(1), item(2, { firstimage: "" }), item(3), item(4, { firstimage: "" }), item(5)];
+    let budget = 2;
+    const first = fakeFetch(items);
+    const stopped = await syncPlaces({
+      db: testDb,
+      fetchPage: first.fetchPage,
+      target: "attraction",
+      pageSize: 2,
+      delayMs: 0,
+      nowMs: NOW,
+      beforeCall: () => budget-- > 0,
+    });
+    assert.equal(stopped.done, false);
+    assert.equal(first.calls.length, 2);
+    let run = await testDb.syncRun.findFirstOrThrow();
+    assert.equal(run.status, "running");
+    assert.equal(run.nextPage, 3);
+
+    const second = fakeFetch(items);
+    const finished = await syncPlaces({ db: testDb, fetchPage: second.fetchPage, target: "attraction", pageSize: 2, delayMs: 0, nowMs: NOW });
+    assert.deepEqual(second.calls.map((c) => c.pageNo), ["3"]);
+    assert.equal(finished.done, true);
+    run = await testDb.syncRun.findFirstOrThrow();
+    assert.equal(run.status, "done");
+    assert.equal(run.upserted, 3);
+    assert.deepEqual(run.skipped, { no_image: 2 });
+  });
+
+  it("dry-run 추정: 표본 비율로 저장·제외 수, 필요한 호출 수 (DB에 쓰지 않음)", async () => {
+    const calls: { op: string; params: Record<string, string> }[] = [];
+    const fetchPage = (async (op: string, params: Record<string, string>) => {
+      calls.push({ op, params });
+      // 표본 10개 중 이미지 없는 것 2개, 전체 1,234건
+      const items = Array.from({ length: Number(params.numOfRows) }, (_, i) =>
+        item(i + 1, { firstimage: i < 2 ? "" : "http://tong.visitkorea.or.kr/a.jpg", lDongRegnCd: params.lDongRegnCd })
+      );
+      return { items, totalCount: 1234, pageNo: 1 };
+    }) as FetchPageFn;
+    const { rows, sampleCalls } = await estimateSync({
+      fetchPage,
+      targets: ["attraction", "culture"],
+      regionCodes: ["11", "26"],
+      pageSize: 500,
+      sampleSize: 10,
+      nowMs: NOW,
+      delayMs: 0,
+    });
+    assert.equal(sampleCalls, 4);
+    assert.equal(rows.length, 4);
+    const row = rows.find((r) => r.target === "culture" && r.regionCode === "26")!;
+    assert.equal(row.totalCount, 1234);
+    assert.deepEqual(row.sampleSkipped, { no_image: 2 });
+    assert.equal(row.estimatedSkipped, Math.round(1234 * 0.2));
+    assert.equal(row.estimatedSaved, 1234 - Math.round(1234 * 0.2));
+    assert.equal(row.calls, 3);
+    assert.deepEqual(
+      calls.map((c) => [c.params.contentTypeId, c.params.lDongRegnCd, c.params.numOfRows]),
+      [["12", "11", "10"], ["12", "26", "10"], ["14", "11", "10"], ["14", "26", "10"]]
+    );
+    assert.equal(await testDb.place.count(), 0);
+    assert.equal(await testDb.syncRun.count(), 0);
   });
 });
 

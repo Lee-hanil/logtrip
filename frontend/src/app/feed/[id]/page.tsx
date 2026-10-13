@@ -101,7 +101,7 @@ export default function PlaceFeedPage() {
     );
   }
 
-  const canCheckIn = place.festival === null || place.festival.state === "ongoing";
+  const canCheckIn = !place.hidden && (place.festival === null || place.festival.state === "ongoing");
 
   return (
     <PageContainer className="pb-28">

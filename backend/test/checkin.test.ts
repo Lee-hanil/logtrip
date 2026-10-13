@@ -49,6 +49,16 @@ describe("POST /check-ins 위치·기간 검사", () => {
     assert.equal(ended.body.code, "FESTIVAL_CLOSED");
   });
 
+  it("숨긴 장소(수집 기준에서 빠짐)는 403 PLACE_HIDDEN, 도장 없음", async () => {
+    const { app } = setup();
+    const user = await makeUser();
+    const place = await addPlace({ name: "숨김", ...BASE, hidden: true });
+    const res = await checkIn(app, user.cookie, { placeId: place.id, ...BASE });
+    assert.equal(res.status, 403);
+    assert.equal(res.body.code, "PLACE_HIDDEN");
+    assert.equal(await testDb.stamp.count(), 0);
+  });
+
   it("없는 장소는 404, 같은 장소 같은 날 두 번째는 409 ALREADY_STAMPED_TODAY", async () => {
     const { app, clock } = setup();
     const user = await makeUser();
@@ -371,6 +381,22 @@ describe("여권과 피드", () => {
     const first = passport.places.find((p: any) => p.placeId === seoul[0].id);
     assert.equal(first.visits, 2);
     assert.equal(first.latestPhotoCid, null);
+  });
+
+  it("지역 마스터 목표 수는 숨기지 않은 장소 기준, 숨기기 전에 받은 도장은 계속 셈", async () => {
+    const { app } = setup({ masterCount: 10 });
+    const user = await makeUser();
+    const jeju = await addPlace({ name: "한라산", lat: 33.36, lng: 126.53, regionCode: "50" });
+    await addPlace({ name: "숨긴 제주", lat: 33.4, lng: 126.6, regionCode: "50", hidden: true });
+    await checkIn(app, user.cookie, { placeId: jeju.id, lat: 33.36, lng: 126.53 });
+    await testDb.place.update({ where: { id: jeju.id }, data: { hidden: true, hiddenReason: "no_image" } });
+    await addPlace({ name: "오름", lat: 33.45, lng: 126.7, regionCode: "50" });
+
+    const passport = (await request(app).get("/me/passport").set("Cookie", user.cookie)).body;
+    const region = passport.regions.find((r: any) => r.code === "50");
+    // 보이는 장소는 오름 1곳 → 목표 1, 숨긴 한라산 도장으로 이미 1곳
+    assert.deepEqual(region, { code: "50", shortName: "제주", stampedPlaces: 1, target: 1, mastered: true });
+    assert.equal(passport.places[0].name, "한라산");
   });
 
   it("피드는 공개한 도장만 최신순, 로그인 없이 보이고 지갑·사용자 id는 없음", async () => {

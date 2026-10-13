@@ -43,14 +43,15 @@ function toPlaceItem(row, today) {
         radiusMeter: row.radius_meter,
         festival: row.type === "festival" ? getFestivalInfo(toDateString(row.event_start), toDateString(row.event_end), today) : null,
         legacyLocationId: row.legacy_location_id,
+        hidden: row.hidden,
     };
 }
 const PLACE_COLUMNS = Prisma.sql `
   p.id, p.name, p.type::text AS type, p.address, p.lat, p.lng, p.region_code, r.short_name,
-  p.image_url, p.thumbnail_url, p.radius_meter, p.event_start, p.event_end, p.legacy_location_id`;
-// 지도에 보이는 장소: 관광지 전부 + 끝나지 않았고 곧 시작하는 축제
+  p.image_url, p.thumbnail_url, p.radius_meter, p.event_start, p.event_end, p.legacy_location_id, p.hidden`;
+// 지도에 보이는 장소: 숨기지 않은 관광지·문화시설 전부 + 끝나지 않았고 곧 시작하는 축제
 function visibleCondition(today, horizon) {
-    return Prisma.sql `(p.type = 'attraction' OR (p.event_end >= ${today}::date AND p.event_start <= ${horizon}::date))`;
+    return Prisma.sql `(NOT p.hidden AND (p.type = 'attraction' OR (p.event_end >= ${today}::date AND p.event_start <= ${horizon}::date)))`;
 }
 export async function findPlacesInBbox(db, { bbox, type, region, limit, nowMs }) {
     const today = kstDate(nowMs);
@@ -92,8 +93,8 @@ export async function listRegionSummaries(db, nowMs) {
     const rows = await db.$queryRaw `
     SELECT r.code, r.name, r.short_name, r.center_lat, r.center_lng, r.level,
       count(p.id) FILTER (WHERE ${visible}) AS visible,
-      count(p.id) FILTER (WHERE p.type = 'festival' AND p.event_start <= ${today}::date AND p.event_end >= ${today}::date) AS ongoing,
-      count(p.id) FILTER (WHERE p.type = 'festival' AND p.event_start > ${today}::date AND p.event_start <= ${horizon}::date) AS upcoming,
+      count(p.id) FILTER (WHERE NOT p.hidden AND p.type = 'festival' AND p.event_start <= ${today}::date AND p.event_end >= ${today}::date) AS ongoing,
+      count(p.id) FILTER (WHERE NOT p.hidden AND p.type = 'festival' AND p.event_start > ${today}::date AND p.event_start <= ${horizon}::date) AS upcoming,
       min(p.lat) FILTER (WHERE ${visible}) AS min_lat,
       min(p.lng) FILTER (WHERE ${visible}) AS min_lng,
       max(p.lat) FILTER (WHERE ${visible}) AS max_lat,

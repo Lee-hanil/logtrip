@@ -16,6 +16,7 @@ const COUNTED: FootprintStatus[] = ["granted", "pending"];
 
 export type CheckInErrorCode =
   | "PLACE_NOT_FOUND"
+  | "PLACE_HIDDEN"
   | "FESTIVAL_CLOSED"
   | "OUT_OF_RANGE"
   | "ALREADY_STAMPED_TODAY"
@@ -176,7 +177,7 @@ function alreadyToday(): CheckInError {
 }
 
 /**
- * 체크인. 검사 순서: 장소 → 축제 기간 → GPS 반경 → 오늘 이미 받음 → 사진 형식 → 사진 중복 → 사진 판정(유사도·화면)
+ * 체크인. 검사 순서: 장소 → 숨긴 장소 → 축제 기간 → GPS 반경 → 오늘 이미 받음 → 사진 형식 → 사진 중복 → 사진 판정(유사도·화면)
  * → (재촬영 권유면 422로 끝) → IPFS 업로드 → (사용자 락 트랜잭션) 재방문 → 하루 상한 → 도장·원장 기록.
  * 도장은 사진이 없거나 중복이어도 남고, 발자국은 사진이 통과해야 1개 (분석 실패면 보류 후 자동 재검사).
  */
@@ -197,9 +198,12 @@ export async function checkIn(db: Db, deps: CheckInDeps, input: CheckInInput): P
       eventStart: true,
       eventEnd: true,
       imageUrl: true,
+      hidden: true,
     },
   });
   if (!place) throw new CheckInError(404, "PLACE_NOT_FOUND", "지금은 없는 장소예요. 지도에서 다시 골라 주세요.");
+  // 수집 기준에서 빠진 장소: 이미 받은 도장은 남지만 새 도장은 받을 수 없음
+  if (place.hidden) throw new CheckInError(403, "PLACE_HIDDEN", "지금은 도장을 받을 수 없는 장소예요. 지도에서 다른 장소를 골라 주세요.");
 
   if (place.type === "festival") {
     const start = place.eventStart?.toISOString().slice(0, 10);

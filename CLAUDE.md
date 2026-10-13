@@ -78,7 +78,8 @@ npm test               # pretest migrates logtrip_test, then node --test (one fi
 node --import tsx --test test/places.test.ts   # single file (run npm run pretest once first); --test-name-pattern="..." for one case
 npm run db:migrate     # prisma migrate dev on logtrip_dev (after editing prisma/schema.prisma)
 npx prisma generate    # regenerate src/generated/prisma (gitignored; postinstall does this)
-npm run sync:tourapi   # TourAPI → places. --region 11 (one 시·도), --kind attraction|festival, --page-size, --delay, --no-link
+npm run sync:tourapi -- --dry-run   # estimate counts + API calls first (about 48 calls, no DB writes)
+npm run sync:tourapi   # TourAPI → places. --region 11, --kind attraction|culture|festival, --max-calls 900 (split across days), --refresh, --page-size, --delay, --no-link
 npm run link:legacy    # re-link v2 locations.json to places (no TourAPI calls)
 npm run photo:score -- --photo ./a.jpg --place 123   # print CLIP similarity + screen score (downloads the model once; for tuning thresholds)
 ```
@@ -95,14 +96,22 @@ npx next build --no-lint   # plain `npm run build` also runs ESLint, which we do
 - **DB:** Prisma schema `backend/prisma/schema.prisma` has every design §9 table plus `sync_runs` (resumable collection) and `places.legacy_location_id` (v2 link, removed in step 7). Config is `backend/prisma.config.ts`: `DATABASE_URL` → `logtrip_dev`; `PRISMA_TARGET=test` → `DATABASE_URL_TEST` (default `postgresql://$USER@localhost:5432/logtrip_test`). The client is `src/db.ts` (`createDb(url)`, `@prisma/adapter-pg`). Tests inject it via `createApp(config, { db, now })`, and `test/helpers/testDb.ts` refuses any DB not named `logtrip_test`.
 - **TourAPI** (`src/services/tourapi.ts`): `https://apis.data.go.kr/B551011/KorService2/{areaBasedList2|searchFestival2|ldongCode2}`. Use the *decoding* key; `URLSearchParams` encodes it. Region is `lDongRegnCd` (the `areacode` field is mostly empty). There are 16 시·도; 광주 and 전남 are merged as `12`, and 세종 is `36110`. Gateway errors come back as XML even with `_type=json`: code 22 means the quota is exceeded (stop and resume tomorrow), codes 20/30–32 mean a key problem.
 - **Collection** (`src/services/placeSync.ts`):
-  - Attractions come from `contentTypeId=12`. Festivals come from `searchFestival2`, starting 90 days back.
+  - Targets (`SYNC_TARGETS`): 관광지 `contentTypeId=12` and 문화시설 `14`, both stored as type `attraction` and told apart by `contentTypeId`, plus festivals from `searchFestival2`, starting 90 days back. Restaurants and lodging are never collected.
+  - Rules (`mapTourApiItem` returns a row or a skip reason):
+    - Attractions and culture facilities need a representative image (`no_image`). Festivals are kept without one.
+    - Other skip reasons are `no_coords`, `unknown_region`, `no_period`, and `invalid`.
+    - `arrange` cannot filter by image in KorService2 (checked: D and R return the same count), so image filtering happens on our side.
+  - Hiding: places are never deleted. An existing place that now fails the image rule gets `hidden=true`, `hidden_reason='no_image'` (`hidePlacesWithoutImage` runs at the start of every sync). It is unhidden when it qualifies again.
+  - Hidden places are left out of `/places`, `/regions` counts, and the mastery target. Check-in returns 403 `PLACE_HIDDEN`. Detail, feed, and passport still show them.
+  - Runs are per (target, 시·도). `sync_runs` stores `content_type_id`, the skip counts by reason, and the hidden count. A unit finished in the last 7 days is skipped unless `--refresh` is passed. `--max-calls` stops cleanly and the next run resumes.
+  - The daily limit is 1,000 calls (development account, data.go.kr page). A full nationwide run needs about 67 calls at page size 500.
   - Places are upserted by `contentid`, with images forced to https. The default radius is 200m for attractions and 500m for festivals; later syncs never overwrite radius, `isMasterSpot`, or the legacy link.
   - Every saved page advances `sync_runs.next_page`, so re-running the same command resumes.
   - 시·도 order, short names, and centers live in `backend/data/regions-v3.json`; official names come from `ldongCode2`.
   - `src/services/legacyLink.ts` links the 44 v2 locations by name within 600m (some v2 coordinates sit 400–500m from TourAPI's).
 - **API** (`src/routes/places.ts`; all three return 503 without a DB):
   - `GET /places?bbox=swLat,swLng,neLat,neLng&type=&region=&limit=` returns `{places, total, truncated}` with at most 300 places. They are spread evenly over a 16×16 grid; within each cell, festivals come first, then v2-linked places, then places with a photo.
-  - Visible places are all attractions, plus festivals that haven't ended and start within 30 days (KST).
+  - Visible places are all non-hidden attractions, plus non-hidden festivals that haven't ended and start within 30 days (KST).
   - `GET /places/:id` returns one place, including ended festivals.
   - `GET /regions` returns place count, ongoing/upcoming festival counts, and bounds per 시·도.
   - The v2 regions endpoint moved to `GET /v2/regions`.

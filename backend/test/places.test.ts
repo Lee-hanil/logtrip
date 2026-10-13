@@ -112,6 +112,57 @@ describe("GET /places", () => {
     assert.equal(res.body.places[0].legacyLocationId, 5);
   });
 
+  it("장소 2,000곳이 몰린 화면에서도 300곳만, 화면 전체(네 사분면)에 고르게", async () => {
+    // 서울 bbox를 50×40 격자로 채움
+    const data = [];
+    for (let i = 0; i < 50; i++) {
+      for (let j = 0; j < 40; j++) {
+        data.push({
+          tourapiId: `bulk-${i}-${j}`,
+          contentTypeId: 12,
+          type: "attraction" as const,
+          name: `격자${i}-${j}`,
+          lat: 37.4 + (0.3 * (i + 0.5)) / 50,
+          lng: 126.8 + (0.4 * (j + 0.5)) / 40,
+          regionCode: "11",
+          radiusMeter: 200,
+          imageUrl: "https://tong.visitkorea.or.kr/a.jpg",
+          syncedAt: new Date(),
+        });
+      }
+    }
+    await testDb.place.createMany({ data });
+
+    const res = await request(makeApp()).get("/places").query({ bbox: SEOUL_BBOX });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.total, 2000);
+    assert.equal(res.body.truncated, true);
+    assert.equal(res.body.places.length, 300);
+    const quadrant = (p: any) => `${p.lat < 37.55 ? "S" : "N"}${p.lng < 127.0 ? "W" : "E"}`;
+    const counts: Record<string, number> = {};
+    for (const p of res.body.places) counts[quadrant(p)] = (counts[quadrant(p)] ?? 0) + 1;
+    for (const q of ["SW", "SE", "NW", "NE"]) assert.ok((counts[q] ?? 0) >= 60, `${q}: ${counts[q]}`);
+  });
+
+  it("숨긴 장소는 지도 목록과 지역 개수에서 빠지고, 상세로는 hidden: true", async () => {
+    await addPlace({ name: "보임", lat: 37.5, lng: 127.0, imageUrl: "https://tong.visitkorea.or.kr/a.jpg" });
+    const hidden = await addPlace({ name: "숨김", lat: 37.51, lng: 127.0, hidden: true });
+    await addPlace({ name: "숨긴 축제", lat: 37.52, lng: 127.0, type: "festival", eventStart: "2026-10-10", eventEnd: "2026-10-20", hidden: true });
+
+    const list = await request(makeApp()).get("/places").query({ bbox: SEOUL_BBOX });
+    assert.deepEqual(list.body.places.map((p: any) => p.name), ["보임"]);
+    assert.equal(list.body.places[0].hidden, false);
+
+    const regions = await request(makeApp()).get("/regions");
+    const seoul = regions.body.find((r: any) => r.code === "11");
+    assert.equal(seoul.placeCount, 1);
+    assert.deepEqual(seoul.festivals, { ongoing: 0, upcoming: 0 });
+
+    const detail = await request(makeApp()).get(`/places/${hidden.id}`);
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.hidden, true);
+  });
+
   it("잘못된 파라미터는 400", async () => {
     const app = makeApp();
     assert.equal((await request(app).get("/places")).status, 400);

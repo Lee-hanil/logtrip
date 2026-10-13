@@ -25,6 +25,8 @@ export interface PlaceItem {
   festival: FestivalInfo | null;
   // v2 명소 id (7단계에서 제거, 화면에서는 쓰지 않음)
   legacyLocationId: number | null;
+  // 수집 기준에서 빠져 숨긴 장소 (상세·피드·여권으로만 보이고 새 도장은 못 받음)
+  hidden: boolean;
 }
 
 export interface PlacesResponse {
@@ -119,6 +121,7 @@ export interface CheckInResult {
 
 export type CheckInErrorCode =
   | "PLACE_NOT_FOUND"
+  | "PLACE_HIDDEN"
   | "FESTIVAL_CLOSED"
   | "OUT_OF_RANGE"
   | "ALREADY_STAMPED_TODAY"

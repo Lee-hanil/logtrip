@@ -260,6 +260,19 @@ export default function CheckInPage() {
   }
 
   const festivalClosed = place.festival !== null && place.festival.state !== "ongoing";
+  if (place.hidden) {
+    return (
+      <PageContainer>
+        <div className="rounded-card bg-card border border-line p-8 text-center space-y-4">
+          <p className="text-base font-extrabold text-ink">지금은 도장을 받을 수 없는 장소예요</p>
+          <p className="text-sm text-muted">이미 받은 도장은 여권에 그대로 남아 있어요. 지도에서 다른 장소를 골라 주세요.</p>
+          <Link href="/" className="inline-flex h-12 px-6 items-center rounded-btn bg-ink text-white text-sm font-extrabold">
+            지도로 가기
+          </Link>
+        </div>
+      </PageContainer>
+    );
+  }
   const distance = coords ? calculateDistanceMeters(coords.lat, coords.lng, place.lat, place.lng) : null;
   const withinRadius = distance !== null && distance <= place.radiusMeter;
 

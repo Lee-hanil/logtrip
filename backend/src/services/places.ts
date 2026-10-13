@@ -64,6 +64,8 @@ export interface PlaceItem {
   festival: FestivalInfo | null;
   // v2 체크인과 연결된 명소 id (없으면 체크인 "준비 중")
   legacyLocationId: number | null;
+  // 수집 기준에서 빠져 숨긴 장소 (상세·피드·여권으로만 보이고 새 체크인 불가)
+  hidden: boolean;
 }
 
 interface PlaceRow {
@@ -81,6 +83,7 @@ interface PlaceRow {
   event_start: Date | null;
   event_end: Date | null;
   legacy_location_id: number | null;
+  hidden: boolean;
 }
 
 function toPlaceItem(row: PlaceRow, today: string): PlaceItem {
@@ -98,16 +101,17 @@ function toPlaceItem(row: PlaceRow, today: string): PlaceItem {
     radiusMeter: row.radius_meter,
     festival: row.type === "festival" ? getFestivalInfo(toDateString(row.event_start), toDateString(row.event_end), today) : null,
     legacyLocationId: row.legacy_location_id,
+    hidden: row.hidden,
   };
 }
 
 const PLACE_COLUMNS = Prisma.sql`
   p.id, p.name, p.type::text AS type, p.address, p.lat, p.lng, p.region_code, r.short_name,
-  p.image_url, p.thumbnail_url, p.radius_meter, p.event_start, p.event_end, p.legacy_location_id`;
+  p.image_url, p.thumbnail_url, p.radius_meter, p.event_start, p.event_end, p.legacy_location_id, p.hidden`;
 
-// 지도에 보이는 장소: 관광지 전부 + 끝나지 않았고 곧 시작하는 축제
+// 지도에 보이는 장소: 숨기지 않은 관광지·문화시설 전부 + 끝나지 않았고 곧 시작하는 축제
 function visibleCondition(today: string, horizon: string) {
-  return Prisma.sql`(p.type = 'attraction' OR (p.event_end >= ${today}::date AND p.event_start <= ${horizon}::date))`;
+  return Prisma.sql`(NOT p.hidden AND (p.type = 'attraction' OR (p.event_end >= ${today}::date AND p.event_start <= ${horizon}::date)))`;
 }
 
 export interface Bbox {
@@ -193,8 +197,8 @@ export async function listRegionSummaries(db: Db, nowMs: number): Promise<Region
   const rows = await db.$queryRaw<RegionRow[]>`
     SELECT r.code, r.name, r.short_name, r.center_lat, r.center_lng, r.level,
       count(p.id) FILTER (WHERE ${visible}) AS visible,
-      count(p.id) FILTER (WHERE p.type = 'festival' AND p.event_start <= ${today}::date AND p.event_end >= ${today}::date) AS ongoing,
-      count(p.id) FILTER (WHERE p.type = 'festival' AND p.event_start > ${today}::date AND p.event_start <= ${horizon}::date) AS upcoming,
+      count(p.id) FILTER (WHERE NOT p.hidden AND p.type = 'festival' AND p.event_start <= ${today}::date AND p.event_end >= ${today}::date) AS ongoing,
+      count(p.id) FILTER (WHERE NOT p.hidden AND p.type = 'festival' AND p.event_start > ${today}::date AND p.event_start <= ${horizon}::date) AS upcoming,
       min(p.lat) FILTER (WHERE ${visible}) AS min_lat,
       min(p.lng) FILTER (WHERE ${visible}) AS min_lng,
       max(p.lat) FILTER (WHERE ${visible}) AS max_lat,
