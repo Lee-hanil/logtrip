@@ -74,6 +74,32 @@ export interface Region {
   bounds: MapBbox | null;
 }
 
+// v3 로그인 사용자 (GET /auth/me). 개인키·암호문은 서버가 보내지 않음
+export type UserRole = "traveler" | "merchant" | "admin";
+export type MerchantStatus = "pending" | "approved" | "rejected";
+export type MerchantCategory = "cafe" | "restaurant" | "stay" | "activity" | "etc";
+
+export interface SessionUser {
+  id: number;
+  provider: "kakao" | "google";
+  nickname: string;
+  email: string | null;
+  role: UserRole;
+  walletAddress: string | null;
+  merchant: { id: number; name: string; status: MerchantStatus } | null;
+}
+
+export interface MerchantApplication {
+  id: number;
+  name: string;
+  category: MerchantCategory;
+  address: string;
+  phone: string;
+  status: MerchantStatus;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
 // TravelLog v2 getVisits 튜플 (uint32 locationId는 viem에서 number)
 export interface Visit {
   locationId: number;

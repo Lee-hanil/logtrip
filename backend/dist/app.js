@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { isAddress, isHex, verifyMessage } from "viem";
@@ -7,6 +8,12 @@ import { config } from "./config.js";
 import { loadData, toRegionId } from "./data.js";
 import { createDb } from "./db.js";
 import { createPlaceRouter } from "./routes/places.js";
+import { createAuthRouter } from "./routes/auth.js";
+import { createMerchantRouter } from "./routes/merchants.js";
+import { loadSession } from "./middleware/auth.js";
+import { parseAdminEmails } from "./services/auth.js";
+import { createOidcProvider } from "./services/oauth.js";
+import { parseMasterKey } from "./services/wallet.js";
 import { calculateDistanceMeters } from "./utils/haversine.js";
 import { createVisitSignature, generateNonce } from "./services/signer.js";
 import { createHasVisitedReader } from "./services/chain.js";
@@ -34,14 +41,25 @@ export function createApp(customConfig, deps = {}) {
             : null);
     const db = deps.db ?? (activeConfig.databaseUrl ? createDb(activeConfig.databaseUrl) : null);
     const benefitStore = createBenefitStore();
+    // 클라이언트 ID·시크릿이 있는 제공자만 켬
+    const oauthProviders = deps.oauthProviders ?? {
+        ...(activeConfig.kakaoClientId && activeConfig.kakaoClientSecret
+            ? { kakao: createOidcProvider("kakao", activeConfig.kakaoClientId, activeConfig.kakaoClientSecret) }
+            : {}),
+        ...(activeConfig.googleClientId && activeConfig.googleClientSecret
+            ? { google: createOidcProvider("google", activeConfig.googleClientId, activeConfig.googleClientSecret) }
+            : {}),
+    };
     const app = express();
     // JSON 파싱 미들웨어
     app.use(express.json());
+    app.use(cookieParser());
     // CORS 설정: localhost:3000 전용 허용
     const allowedOrigins = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         activeConfig.corsOrigin,
+        activeConfig.frontendUrl,
     ];
     app.use(cors({
         origin: (origin, callback) => {
@@ -64,6 +82,8 @@ export function createApp(customConfig, deps = {}) {
         message: { error: "요청이 너무 많아요. 1분 뒤 다시 시도하세요." },
     });
     app.use(limiter);
+    // 세션 쿠키가 있으면 res.locals.user에 사용자를 읽어 둠
+    app.use(loadSession({ db, now }));
     // data/locations.json, regions.json, partners.json 로드
     const { locations, regions, partners } = loadData();
     // 1. GET /locations - 명소 목록 조회
@@ -80,6 +100,17 @@ export function createApp(customConfig, deps = {}) {
     });
     // v3: GET /places, GET /places/:id, GET /regions (PostgreSQL)
     app.use(createPlaceRouter({ db, now }));
+    // v3: 로그인(/auth/*), 가게 신청(/merchants/*), 운영자(/admin/*)
+    app.use(createAuthRouter({
+        db,
+        now,
+        providers: oauthProviders,
+        backendUrl: activeConfig.backendUrl,
+        frontendUrl: activeConfig.frontendUrl,
+        adminEmails: parseAdminEmails(activeConfig.adminEmails),
+        masterKey: parseMasterKey(activeConfig.walletMasterKey),
+    }));
+    app.use(createMerchantRouter({ db }));
     // 2. POST /verify-visit - GPS 검증 및 서명 발급
     app.post("/verify-visit", async (req, res) => {
         try {

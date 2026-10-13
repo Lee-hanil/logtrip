@@ -12,6 +12,7 @@ import { type SpotView } from "@/components/map/SpotCard";
 import { DEMO_MODE, MOCK_COORDS_KEY } from "@/config/demo";
 import { useLocations } from "@/hooks/useLocations";
 import { usePlaces } from "@/hooks/usePlaces";
+import { useSession } from "@/hooks/useSession";
 import { useRegions } from "@/hooks/useRegions";
 import { calculateDistanceMeters } from "@/utils/haversine";
 import { LABEL_MAX_LEVEL, labelPriority, pickVisibleLabels } from "@/utils/mapLabels";
@@ -98,7 +99,10 @@ interface MarkerEntry {
 export default function HomePage() {
   const { address, isConnected } = useAccount();
 
-  // v2 명소 좌표 (v2와 연결된 장소의 데모 체크인 위치)
+  // 지도와 장소는 로그인 없이 보이고, 로그인 여부는 도장 버튼 문구에만 씀
+  const { status: sessionStatus } = useSession();
+
+  // v2 명소 좌표 (v2와 연결된 장소의 데모 위치)
   const { getLocation: getLegacyLocation } = useLocations();
 
   const {
@@ -729,14 +733,6 @@ export default function HomePage() {
   };
   const dismissLocateMessage = useCallback(() => setLocateMessage(null), []);
 
-  // v2 체크인: v2 명소와 연결된 장소만. 나머지는 null ("준비 중")
-  const checkInHref = (spot: SpotView) => {
-    const legacyId = spot.loc.legacyLocationId;
-    if (legacyId === null) return null;
-    const legacy = getLegacyLocation(legacyId);
-    return `/check-in/${legacyId}${isMockEnabled && legacy ? `?mockLat=${legacy.lat}&mockLng=${legacy.lng}` : ""}`;
-  };
-
   // 대체 지도에서는 현재 범위 안에 있을 때만 내 위치 점을 표시
   const myFallbackPosition =
     myCoords && isInBounds(myCoords, fallbackBounds)
@@ -854,7 +850,7 @@ export default function HomePage() {
           selectedId={selectedId}
           detail={detailSpot}
           isConnected={isConnected}
-          checkInHref={checkInHref}
+          isLoggedIn={sessionStatus === "user"}
           scrollRequest={scrollRequest}
           onFocusSpot={handleFocusSpot}
           onOpenDetail={handleOpenDetail}

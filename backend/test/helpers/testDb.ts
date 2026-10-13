@@ -17,6 +17,11 @@ export async function resetPlaces() {
   await upsertRegions(testDb);
 }
 
+/** 사용자·세션·가게 신청을 비움 */
+export async function resetUsers() {
+  await testDb.$executeRawUnsafe("TRUNCATE users, sessions, merchants RESTART IDENTITY CASCADE");
+}
+
 let seq = 0;
 /** 테스트용 장소 한 곳 */
 export async function addPlace(fields: {

@@ -76,12 +76,17 @@ model User {
   provider       String // kakao | google
   providerUserId String   @map("provider_user_id")
   nickname       String
+  // 구글만 받음 (카카오는 비즈 앱이 아니라 이메일 없음). admin 판정에만 씀
+  email          String?
+  emailVerified  Boolean  @default(false) @map("email_verified")
   role           Role     @default(traveler)
   walletAddress  String?  @unique @map("wallet_address")
   // 환경변수 마스터 키로 암호화한 개인키
   encryptedKey   String?  @map("encrypted_key")
   createdAt      DateTime @default(now()) @map("created_at")
+  lastLoginAt    DateTime? @map("last_login_at")
 
+  sessions  Session[]
   stamps    Stamp[]
   ledger    FootprintLedger[]
   merchant  Merchant?
@@ -90,6 +95,19 @@ model User {
 
   @@unique([provider, providerUserId])
   @@map("users")
+}
+
+// 로그인 세션. 쿠키에는 랜덤 토큰, DB에는 그 SHA-256 해시만 저장
+model Session {
+  id        Int      @id @default(autoincrement())
+  tokenHash String   @unique @map("token_hash")
+  userId    Int      @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("sessions")
 }
 
 // TourAPI 법정동 시·도 코드(lDongRegnCd) 기준
@@ -189,8 +207,11 @@ model Merchant {
   ownerId      Int            @unique @map("owner_id")
   owner        User           @relation(fields: [ownerId], references: [id])
   name         String
+  // cafe | restaurant | stay | activity | etc
   category     String
-  address      String?
+  address      String
+  // 연락처
+  phone        String
   regionCode   String?        @map("region_code")
   region       Region?        @relation(fields: [regionCode], references: [code])
   placeId      Int?           @map("place_id")

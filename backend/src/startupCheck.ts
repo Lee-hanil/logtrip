@@ -2,6 +2,8 @@ import { createPublicClient, http, isAddressEqual, isAddress, parseAbi, type Hex
 import { privateKeyToAccount } from "viem/accounts";
 
 import { config, configOverrides, sharedSignerAddress } from "./config.js";
+import { parseAdminEmails } from "./services/auth.js";
+import { parseMasterKey } from "./services/wallet.js";
 import { loadData, toRegionId } from "./data.js";
 
 const isSet = (value: string | undefined) => (value && value.trim() ? "설정됨" : "비어있음");
@@ -55,6 +57,20 @@ export function logStartupCheck(): void {
   console.log(`[LogTrip Backend] PINATA_JWT: ${isSet(process.env.PINATA_JWT)}`);
   console.log(`[LogTrip Backend] PINATA_GATEWAY: ${isSet(process.env.PINATA_GATEWAY)}`);
   console.log(`[LogTrip Backend] CORS_ORIGIN: ${isSet(process.env.CORS_ORIGIN)}`);
+  // v3: 값은 출력하지 않고 설정 여부만
+  console.log(`[LogTrip Backend] DATABASE_URL: ${isSet(process.env.DATABASE_URL)}`);
+  console.log(`[LogTrip Backend] KAKAO_CLIENT_ID/SECRET: ${isSet(config.kakaoClientId && config.kakaoClientSecret)}`);
+  console.log(`[LogTrip Backend] GOOGLE_CLIENT_ID/SECRET: ${isSet(config.googleClientId && config.googleClientSecret)}`);
+  console.log(`[LogTrip Backend] ADMIN_EMAILS: ${parseAdminEmails(config.adminEmails).size}개`);
+  const masterKeyOk = parseMasterKey(config.walletMasterKey) !== null;
+  console.log(`[LogTrip Backend] WALLET_MASTER_KEY: ${masterKeyOk ? "설정됨" : "없음"}`);
+  if (!masterKeyOk) {
+    warnings.push(
+      config.walletMasterKey
+        ? "WALLET_MASTER_KEY가 base64 32바이트가 아니에요. openssl rand -base64 32 로 다시 만드세요. 그전까지 로그인할 수 없어요."
+        : "WALLET_MASTER_KEY가 없어서 로그인할 수 없어요. openssl rand -base64 32 로 만들어 backend/.env에 넣으세요."
+    );
+  }
 
   for (const override of configOverrides) {
     warnings.push(`환경변수가 shared/TravelLog.json 값을 덮어쓰고 있어요. ${override}`);

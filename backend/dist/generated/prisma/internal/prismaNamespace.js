@@ -68,6 +68,7 @@ export const JsonNull = runtime.JsonNull;
 export const AnyNull = runtime.AnyNull;
 export const ModelName = {
     User: 'User',
+    Session: 'Session',
     Region: 'Region',
     Place: 'Place',
     Stamp: 'Stamp',
@@ -93,9 +94,19 @@ export const UserScalarFieldEnum = {
     provider: 'provider',
     providerUserId: 'providerUserId',
     nickname: 'nickname',
+    email: 'email',
+    emailVerified: 'emailVerified',
     role: 'role',
     walletAddress: 'walletAddress',
     encryptedKey: 'encryptedKey',
+    createdAt: 'createdAt',
+    lastLoginAt: 'lastLoginAt'
+};
+export const SessionScalarFieldEnum = {
+    id: 'id',
+    tokenHash: 'tokenHash',
+    userId: 'userId',
+    expiresAt: 'expiresAt',
     createdAt: 'createdAt'
 };
 export const RegionScalarFieldEnum = {
@@ -157,6 +168,7 @@ export const MerchantScalarFieldEnum = {
     name: 'name',
     category: 'category',
     address: 'address',
+    phone: 'phone',
     regionCode: 'regionCode',
     placeId: 'placeId',
     status: 'status',

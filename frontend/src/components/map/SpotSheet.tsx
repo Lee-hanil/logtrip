@@ -40,7 +40,7 @@ export function SpotSheet({
   selectedId,
   detail,
   isConnected,
-  checkInHref,
+  isLoggedIn,
   scrollRequest,
   onFocusSpot,
   onOpenDetail,
@@ -54,9 +54,10 @@ export function SpotSheet({
   emptyText: string;
   selectedId: number | null;
   detail: SpotView | null;
+  // v2 지갑 연결 여부 (v2 방문 표시용, 3a 단계에서 제거)
   isConnected: boolean;
-  // v2 체크인 주소. v2 명소와 연결되지 않은 장소는 null ("준비 중")
-  checkInHref: (spot: SpotView) => string | null;
+  // 로그인했으면 "새 체크인 준비 중", 아니면 "로그인하고 도장 모으기"
+  isLoggedIn: boolean;
   // 마커를 눌렀을 때 부모가 보내는 "이 카드로 스크롤" 요청 (nonce가 바뀌면 실행)
   scrollRequest: { id: number; nonce: number } | null;
   // 카드를 넘겨 가운데 온 명소
@@ -231,10 +232,9 @@ export function SpotSheet({
                   <p className="text-sm text-muted leading-relaxed line-clamp-2">{detail.loc.address}</p>
                 )}
               </div>
-              <div className="flex items-center justify-between text-sm">
-                {detail.loc.legacyLocationId === null ? (
-                  <span className="text-muted">이곳 도장은 곧 찍을 수 있어요</span>
-                ) : isConnected ? (
+              <div className="flex items-center justify-between text-sm min-h-5">
+                {/* v2 지갑이 연결돼 있고 v2와 연결된 장소일 때만 v2 방문 여부 */}
+                {isConnected && detail.loc.legacyLocationId !== null ? (
                   detail.visited ? (
                     <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
                       <Check className="w-4 h-4" strokeWidth={3} aria-hidden="true" />
@@ -244,31 +244,28 @@ export function SpotSheet({
                     <span className="text-muted">아직 안 가봤어요</span>
                   )
                 ) : (
-                  <span className="text-muted">지갑을 연결하면 방문 여부가 보여요</span>
+                  <span />
                 )}
                 {detail.distance !== null && (
                   <span className="text-muted tabular-nums">여기서 {formatDistance(detail.distance)}</span>
                 )}
               </div>
-              {(() => {
-                const href = checkInHref(detail);
-                return href ? (
-                  <Link
-                    href={href}
-                    className="block w-full py-4 rounded-btn bg-point text-white text-center text-base font-extrabold"
-                  >
-                    도장 찍기
-                  </Link>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="block w-full py-4 rounded-btn bg-line text-muted text-center text-base font-extrabold"
-                  >
-                    준비 중
-                  </button>
-                );
-              })()}
+              {isLoggedIn ? (
+                <button
+                  type="button"
+                  disabled
+                  className="block w-full py-4 rounded-btn bg-line text-muted text-center text-base font-extrabold"
+                >
+                  새 체크인 준비 중
+                </button>
+              ) : (
+                <Link
+                  href="/login"
+                  className="block w-full py-4 rounded-btn bg-point text-white text-center text-base font-extrabold"
+                >
+                  로그인하고 도장 모으기
+                </Link>
+              )}
             </div>
           ) : spots.length === 0 ? (
             <p className="px-5 text-sm text-muted">{emptyText}</p>

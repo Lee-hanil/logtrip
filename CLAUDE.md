@@ -106,6 +106,31 @@ npx next build --no-lint   # plain `npm run build` also runs ESLint, which we do
   - Only v2-linked places get "도장 찍기" (→ `/check-in/{v2 id}`, demo coordinates taken from the v2 location) and on-chain visited state. All others show "준비 중".
   - The overall progress bar is gone until step 3a.
 
+## v3 so far (step 2: login, roles, server wallets)
+
+- **OAuth** (`backend/src/services/oauth.ts`, `routes/auth.ts`):
+  - Kakao and Google both go through `openid-client` OIDC, using PKCE S256, state, and nonce; Kakao uses `client_secret_post`.
+  - `GET /auth/:provider/start` keeps state, nonce, and verifier in a 10-minute httpOnly cookie on `/auth`. `GET /auth/:provider/callback` then upserts the user, creates the wallet on first login, sets the session, and redirects to `FRONTEND_URL/`. Failures go to `/login?error=cancelled|expired|failed|unavailable`.
+  - `GET /auth/providers` lists only the configured providers. `GET /auth/me` returns `{user|null}`. `POST /auth/logout` accepts JSON only.
+  - Kakao is not a biz app, so it gives nickname + `sub` only (scope `openid profile_nickname`, email null). Users are identified by `provider + providerUserId`; the same person on Kakao and Google gets two accounts.
+- **Sessions** (`services/auth.ts`): a 32-byte random token goes in the `lt_session` cookie (httpOnly, SameSite=Lax, Secure when `BACKEND_URL` is https, 30 days). The `sessions` table stores only its SHA-256 hash. `loadSession` puts the user in `res.locals.user` (`getUser(res)`), selecting only `SESSION_USER_SELECT`, which never includes `encryptedKey`. Responses go through `toPublicUser`.
+- **Roles** are recomputed on every login (`decideRole`):
+  - admin = Google + `email_verified` + email in `ADMIN_EMAILS`. Kakao users can never be admin.
+  - merchant = an approved `merchants` row; it is granted only by approval, never by email.
+  - Everyone else is traveler.
+  - Middleware: `requireAuth` → 401, `requireRole(...)` → 401/403, `requireJson` → 415 (CSRF guard for cookie auth; state-changing routes must use it).
+- **Merchants** (`routes/merchants.ts`):
+  - `POST /merchants/apply` takes name, address, category (`cafe|restaurant|stay|activity|etc`), and phone, and saves the application as pending. It returns 409 while one is pending or approved; a rejected applicant can re-apply.
+  - `GET /merchants/me` returns the caller's application. `GET /admin/merchants?status=` is admin only; the approve/reject UI comes in step 5.
+- **Server wallets** (`services/wallet.ts`): created on first login (viem `generatePrivateKey`). The private key is encrypted with AES-256-GCM under `WALLET_MASTER_KEY` (base64 32 bytes, made with `openssl rand -base64 32`), stored as `v1:iv:tag:ct` with the lowercase address as AAD. Decrypt errors are replaced with a key-free `WalletKeyError`. Never log or return keys, ciphertext, or the master key; tests assert this. Without a valid master key, login is disabled (`/login?error=unavailable`), and the startup check warns without printing the value.
+- **Frontend:**
+  - `hooks/useSession.ts` (`["me"]`, `credentials: "include"`) is the only source of login state; `config/backend.ts` holds `BACKEND_URL`.
+  - `TopBar` shows `AccountChip` (nickname, role pill for merchant/admin, a menu with 내 정보 and 로그아웃) instead of the wallet chip.
+  - Pages: `/login` (Kakao and Google buttons follow each brand's guide), `/me` (wallet address only as small grey text), and `/merchant/apply`.
+  - The map sheet's stamp button shows "새 체크인 준비 중" (disabled) when logged in, and "로그인하고 도장 모으기" → `/login` otherwise. Map and places need no login.
+  - v2 pages keep their own MetaMask buttons; `Web3Provider` and `NetworkBanner` stay until step 3a.
+- **Contracts:** `hardhat.config.ts` has a `baseSepolia` network (chainId 84532, `chainType: "op"`). It reads `BASE_SEPOLIA_RPC_URL` and `BASE_SEPOLIA_ADMIN_KEY` from the Hardhat keystore.
+
 ## Current code (v2, being replaced)
 
 What still exists and how it maps to v3 (see design §1 table):

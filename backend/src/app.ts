@@ -1,5 +1,6 @@
 import express, { type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { isAddress, isHex, verifyMessage, type Hex } from "viem";
@@ -13,6 +14,12 @@ import {
 import { loadData, toRegionId } from "./data.js";
 import { createDb, type Db } from "./db.js";
 import { createPlaceRouter } from "./routes/places.js";
+import { createAuthRouter } from "./routes/auth.js";
+import { createMerchantRouter } from "./routes/merchants.js";
+import { loadSession } from "./middleware/auth.js";
+import { parseAdminEmails } from "./services/auth.js";
+import { createOidcProvider, type OAuthProvider, type ProviderName } from "./services/oauth.js";
+import { parseMasterKey } from "./services/wallet.js";
 import { calculateDistanceMeters } from "./utils/haversine.js";
 import { createVisitSignature, generateNonce } from "./services/signer.js";
 import { createHasVisitedReader, type HasVisitedFn } from "./services/chain.js";
@@ -41,6 +48,8 @@ export interface AppDeps {
   uploadToIpfs?: UploadToIpfsFn;
   // 테스트에서 logtrip_test에 연결한 클라이언트를 주입. 없으면 DATABASE_URL로 만들고, 그것도 없으면 장소 API는 503
   db?: Db;
+  // 테스트에서 카카오·구글 대신 주입하는 OAuth 제공자
+  oauthProviders?: Partial<Record<ProviderName, OAuthProvider>>;
 }
 
 export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps = {}) {
@@ -62,16 +71,27 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
       : null);
   const db = deps.db ?? (activeConfig.databaseUrl ? createDb(activeConfig.databaseUrl) : null);
   const benefitStore = createBenefitStore();
+  // 클라이언트 ID·시크릿이 있는 제공자만 켬
+  const oauthProviders: Partial<Record<ProviderName, OAuthProvider>> = deps.oauthProviders ?? {
+    ...(activeConfig.kakaoClientId && activeConfig.kakaoClientSecret
+      ? { kakao: createOidcProvider("kakao", activeConfig.kakaoClientId, activeConfig.kakaoClientSecret) }
+      : {}),
+    ...(activeConfig.googleClientId && activeConfig.googleClientSecret
+      ? { google: createOidcProvider("google", activeConfig.googleClientId, activeConfig.googleClientSecret) }
+      : {}),
+  };
   const app = express();
 
   // JSON 파싱 미들웨어
   app.use(express.json());
+  app.use(cookieParser());
 
   // CORS 설정: localhost:3000 전용 허용
   const allowedOrigins = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
     activeConfig.corsOrigin,
+    activeConfig.frontendUrl,
   ];
 
   app.use(
@@ -98,6 +118,9 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
   });
   app.use(limiter);
 
+  // 세션 쿠키가 있으면 res.locals.user에 사용자를 읽어 둠
+  app.use(loadSession({ db, now }));
+
   // data/locations.json, regions.json, partners.json 로드
   const { locations, regions, partners } = loadData();
 
@@ -119,6 +142,20 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
 
   // v3: GET /places, GET /places/:id, GET /regions (PostgreSQL)
   app.use(createPlaceRouter({ db, now }));
+
+  // v3: 로그인(/auth/*), 가게 신청(/merchants/*), 운영자(/admin/*)
+  app.use(
+    createAuthRouter({
+      db,
+      now,
+      providers: oauthProviders,
+      backendUrl: activeConfig.backendUrl,
+      frontendUrl: activeConfig.frontendUrl,
+      adminEmails: parseAdminEmails(activeConfig.adminEmails),
+      masterKey: parseMasterKey(activeConfig.walletMasterKey),
+    })
+  );
+  app.use(createMerchantRouter({ db }));
 
   // 2. POST /verify-visit - GPS 검증 및 서명 발급
   app.post("/verify-visit", async (req: Request<{}, {}, VerifyVisitRequest>, res: Response) => {

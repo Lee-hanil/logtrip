@@ -67,6 +67,17 @@ export const config = {
     databaseUrl: process.env.DATABASE_URL || "",
     // 한국관광공사 TourAPI 디코딩 키 (URLSearchParams가 인코딩함)
     tourapiKey: process.env.TOURAPI_KEY || "",
+    // 로그인 (OAuth). Redirect URI = {backendUrl}/auth/{kakao|google}/callback
+    backendUrl: (process.env.BACKEND_URL || "http://localhost:4000").replace(/\/$/, ""),
+    frontendUrl: (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, ""),
+    kakaoClientId: process.env.KAKAO_CLIENT_ID || "",
+    kakaoClientSecret: process.env.KAKAO_CLIENT_SECRET || "",
+    googleClientId: process.env.GOOGLE_CLIENT_ID || "",
+    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
+    // 구글 로그인 + 인증된 이메일이 여기 있으면 admin (쉼표 구분)
+    adminEmails: process.env.ADMIN_EMAILS || "",
+    // 사용자 지갑 개인키 암호화 키 (base64 32바이트). 절대 출력하지 않음
+    walletMasterKey: process.env.WALLET_MASTER_KEY || "",
     // 사진 업로드용 Pinata 설정 (게이트웨이는 https:// 없이 도메인만)
     pinataJwt: process.env.PINATA_JWT || "",
     pinataGateway: process.env.PINATA_GATEWAY || "",
