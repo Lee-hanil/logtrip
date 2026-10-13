@@ -19,9 +19,9 @@ export interface SpotView {
   distance: number | null; // m, 내 위치가 없으면 null
 }
 
-// v2 체크인과 연결된 장소만 방문 여부를 보여줌 (나머지는 v2 도장이 없음)
-function VisitState({ spot, isConnected }: { spot: SpotView; isConnected: boolean }) {
-  if (!isConnected || spot.loc.legacyLocationId === null) return null;
+// 로그인했을 때만 내 도장 여부를 보여줌
+function VisitState({ spot, isLoggedIn }: { spot: SpotView; isLoggedIn: boolean }) {
+  if (!isLoggedIn) return null;
   const { visited } = spot;
   return visited ? (
     <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink">
@@ -37,12 +37,12 @@ function VisitState({ spot, isConnected }: { spot: SpotView; isConnected: boolea
 export function SpotCard({
   spot,
   selected,
-  isConnected,
+  isLoggedIn,
   onOpen,
 }: {
   spot: SpotView;
   selected: boolean;
-  isConnected: boolean;
+  isLoggedIn: boolean;
   onOpen: () => void;
 }) {
   const color = getRegionColor(spot.loc.regionName);
@@ -65,7 +65,7 @@ export function SpotCard({
         <p className="text-lg font-extrabold text-ink leading-snug line-clamp-2">{spot.loc.name}</p>
       </div>
       <div className="flex items-center justify-between gap-2">
-        <VisitState spot={spot} isConnected={isConnected} />
+        <VisitState spot={spot} isLoggedIn={isLoggedIn} />
         {spot.distance !== null && (
           <span className="text-xs text-muted tabular-nums ml-auto">{formatDistance(spot.distance)}</span>
         )}
@@ -78,12 +78,12 @@ export function SpotCard({
 export function SpotRow({
   spot,
   selected,
-  isConnected,
+  isLoggedIn,
   onOpen,
 }: {
   spot: SpotView;
   selected: boolean;
-  isConnected: boolean;
+  isLoggedIn: boolean;
   onOpen: () => void;
 }) {
   const color = getRegionColor(spot.loc.regionName);
@@ -104,7 +104,7 @@ export function SpotRow({
           <span className="text-base font-extrabold text-ink truncate">{spot.loc.name}</span>
           {spot.loc.festival && <FestivalBadge festival={spot.loc.festival} />}
         </span>
-        <VisitState spot={spot} isConnected={isConnected} />
+        <VisitState spot={spot} isLoggedIn={isLoggedIn} />
       </span>
       {spot.distance !== null && (
         <span className="shrink-0 text-xs text-muted tabular-nums">{formatDistance(spot.distance)}</span>

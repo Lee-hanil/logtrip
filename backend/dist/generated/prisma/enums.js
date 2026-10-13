@@ -49,6 +49,11 @@ export const CouponOpStatus = {
     confirmed: 'confirmed',
     failed: 'failed'
 };
+export const VerifyStatus = {
+    verified: 'verified',
+    pending: 'pending',
+    rejected: 'rejected'
+};
 export const SyncStatus = {
     running: 'running',
     done: 'done',

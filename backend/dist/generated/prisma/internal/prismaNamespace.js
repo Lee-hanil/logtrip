@@ -146,10 +146,16 @@ export const StampScalarFieldEnum = {
     userId: 'userId',
     placeId: 'placeId',
     createdAt: 'createdAt',
+    kstDate: 'kstDate',
+    distanceMeter: 'distanceMeter',
     photoCid: 'photoCid',
     imageHash: 'imageHash',
+    imageDhash: 'imageDhash',
+    verifyStatus: 'verifyStatus',
+    verifyReason: 'verifyReason',
     verification: 'verification',
     footprintStatus: 'footprintStatus',
+    footprintReason: 'footprintReason',
     memo: 'memo',
     shared: 'shared'
 };

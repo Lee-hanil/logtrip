@@ -1,5 +1,4 @@
 // LogTrip v3 스키마 (docs/v3-design.md 9장)
-// 1단계에서 실제로 쓰는 테이블은 regions, places, sync_runs입니다.
 
 generator client {
   provider            = "prisma-client"
@@ -63,6 +62,13 @@ enum CouponOpStatus {
   sending
   confirmed
   failed
+}
+
+// 사진 인증 결과 (사진 없으면 null). 3a는 verified/rejected, 3b에서 pending(기준 이미지 유사도 애매) 추가 사용
+enum VerifyStatus {
+  verified
+  pending
+  rejected
 }
 
 enum SyncStatus {
@@ -145,7 +151,7 @@ model Place {
   radiusMeter       Int       @map("radius_meter")
   eventStart        DateTime? @map("event_start") @db.Date
   eventEnd          DateTime? @map("event_end") @db.Date
-  // 지역 마스터 기준 명소
+  // 지역 마스터 기준 명소 (미사용: 지금은 지역의 서로 다른 장소 N곳 기준, REGION_MASTER_COUNT)
   isMasterSpot      Boolean   @default(false) @map("is_master_spot")
   // v2 locations.json id. v2 체크인 연결용이며 7단계에서 제거
   legacyLocationId  Int?      @unique @map("legacy_location_id")
@@ -169,17 +175,31 @@ model Stamp {
   placeId         Int             @map("place_id")
   place           Place           @relation(fields: [placeId], references: [id])
   createdAt       DateTime        @default(now()) @map("created_at")
+  // KST 날짜. 같은 장소 하루 1개(unique)와 하루 발자국 상한 계산용
+  kstDate         DateTime        @map("kst_date") @db.Date
+  // GPS 거리(m, 서버 계산)
+  distanceMeter   Int             @map("distance_meter")
   photoCid        String?         @map("photo_cid")
+  // 원본 사진 sha256 (완전 중복)
   imageHash       String?         @map("image_hash")
-  // GPS 거리, 유사도 점수 등 인증 검사 결과
+  // 재인코딩한 사진의 64비트 dHash (근접 중복)
+  imageDhash      BigInt?         @map("image_dhash")
+  verifyStatus    VerifyStatus?   @map("verify_status")
+  // duplicate_exact | duplicate_near (3b: low_similarity 등)
+  verifyReason    String?         @map("verify_reason")
+  // 인증 검사 상세(중복 상대 도장 id, 해밍 거리 등)
   verification    Json?
   footprintStatus FootprintStatus @default(none) @map("footprint_status")
+  // 발자국 없음 사유: no_photo | photo_rejected | revisit | daily_limit
+  footprintReason String?         @map("footprint_reason")
   memo            String
   shared          Boolean         @default(false)
 
-  ledger FootprintLedger[]
+  ledger FootprintLedger?
 
+  @@unique([userId, placeId, kstDate])
   @@index([userId, createdAt])
+  @@index([userId, kstDate])
   @@index([placeId, shared, createdAt])
   @@index([imageHash])
   @@map("stamps")
@@ -192,7 +212,8 @@ model FootprintLedger {
   kind       LedgerKind
   // 적립·환불은 양수, 예약(hold)은 음수
   amount     Int
-  stampId    Int?       @map("stamp_id")
+  // 적립은 도장당 한 번만 (NULL은 여러 개 허용)
+  stampId    Int?       @unique @map("stamp_id")
   stamp      Stamp?     @relation(fields: [stampId], references: [id])
   couponOpId Int?       @map("coupon_op_id")
   couponOp   CouponOp?  @relation(fields: [couponOpId], references: [id])

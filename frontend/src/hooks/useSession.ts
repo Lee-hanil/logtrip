@@ -52,6 +52,8 @@ export function useLogout() {
       queryClient.setQueryData(SESSION_QUERY_KEY, null);
       void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: ["merchant", "me"] });
+      // 다른 계정으로 로그인했을 때 이전 사용자의 도장·발자국이 보이지 않게
+      queryClient.removeQueries({ queryKey: ["passport"] });
     },
   });
 }

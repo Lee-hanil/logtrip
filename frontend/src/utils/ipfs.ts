@@ -7,11 +7,11 @@ export function isCid(value: string): boolean {
 }
 
 /**
- * 온체인 photoIPFS 값을 게이트웨이 이미지 URL로 변환합니다.
- * 실제 CID가 아니면(옛 "ipfs://placeholder", 빈 값 등) 또는 게이트웨이가 없으면 null.
+ * 도장 사진 CID를 게이트웨이 이미지 URL로 변환합니다.
+ * 실제 CID가 아니거나 게이트웨이가 없으면 null.
  */
-export function getPhotoUrl(photoIPFS: string | null | undefined): string | null {
-  const cid = photoIPFS?.trim();
+export function getPhotoUrl(photoCid: string | null | undefined): string | null {
+  const cid = photoCid?.trim();
   if (!cid || !isCid(cid)) return null;
 
   const gateway = (process.env.NEXT_PUBLIC_PINATA_GATEWAY || "")

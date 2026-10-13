@@ -1,17 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAccount, useReadContracts } from "wagmi";
 import { type MapBbox, type PlaceItem, type Region } from "@/types";
-import { TRAVEL_LOG_ADDRESS, TRAVEL_LOG_ABI } from "@/config/contract";
 import { LocationsStatus } from "@/components/LocationsStatus";
 import { RegionChips } from "@/components/map/RegionChips";
 import { MapControls } from "@/components/map/MapControls";
 import { SpotSheet, getSheetHeights, type SheetSnap } from "@/components/map/SpotSheet";
 import { type SpotView } from "@/components/map/SpotCard";
 import { DEMO_MODE, MOCK_COORDS_KEY } from "@/config/demo";
-import { useLocations } from "@/hooks/useLocations";
 import { usePlaces } from "@/hooks/usePlaces";
+import { usePassport } from "@/hooks/usePassport";
 import { useSession } from "@/hooks/useSession";
 import { useRegions } from "@/hooks/useRegions";
 import { calculateDistanceMeters } from "@/utils/haversine";
@@ -97,13 +95,10 @@ interface MarkerEntry {
 }
 
 export default function HomePage() {
-  const { address, isConnected } = useAccount();
-
-  // 지도와 장소는 로그인 없이 보이고, 로그인 여부는 도장 버튼 문구에만 씀
+  // 지도와 장소는 로그인 없이 보이고, 로그인했으면 도장 버튼과 내 도장 표시
   const { status: sessionStatus } = useSession();
-
-  // v2 명소 좌표 (v2와 연결된 장소의 데모 위치)
-  const { getLocation: getLegacyLocation } = useLocations();
+  const isLoggedIn = sessionStatus === "user";
+  const { data: passport } = usePassport(isLoggedIn);
 
   const {
     regions,
@@ -186,36 +181,13 @@ export default function HomePage() {
     return image;
   };
 
-  // 1. 장소는 usePlaces(GET /places, 지도 범위)에서 가져옴
-  // 2. v2 명소와 연결된 장소만 hasVisited(user, v2 locationId) 온체인 일괄 조회
-  const legacyPlaces = useMemo(() => places.filter((p) => p.legacyLocationId !== null), [places]);
-  const visitedContracts = useMemo(() => {
-    if (!address) return [];
-    return legacyPlaces.map((place) => ({
-      address: TRAVEL_LOG_ADDRESS,
-      abi: TRAVEL_LOG_ABI,
-      functionName: "hasVisited",
-      args: [address, BigInt(place.legacyLocationId!)],
-    }));
-  }, [address, legacyPlaces]);
-
-  const { data: visitedResults } = useReadContracts({
-    contracts: visitedContracts,
-    query: {
-      enabled: Boolean(isConnected && address && visitedContracts.length > 0),
-    },
-  });
-
-  // 장소 id -> 방문 여부(boolean) 매핑
+  // 장소는 usePlaces(GET /places, 지도 범위), 내 도장은 여권(GET /me/passport)에서
+  // 장소 id -> 도장 받음 여부
   const visitedMap = useMemo(() => {
     const map = new Map<number, boolean>();
-    if (!visitedResults) return map;
-    legacyPlaces.forEach((place, idx) => {
-      const res = visitedResults[idx];
-      map.set(place.id, Boolean(res?.status === "success" && res.result));
-    });
+    passport?.places.forEach((p) => map.set(p.placeId, true));
     return map;
-  }, [legacyPlaces, visitedResults]);
+  }, [passport]);
 
   // 대체 지도에서 보고 있는 범위
   const fallbackBounds: Bounds = selectedRegionInfo?.bounds ? fromBbox(selectedRegionInfo.bounds) : KOREA_BOUNDS;
@@ -273,16 +245,13 @@ export default function HomePage() {
     setIsMockEnabled(true);
   };
 
-  // 데모 위치가 켜져 있으면 고른 장소 좌표를 데모 위치로 쓰고 localStorage에 동기화.
-  // v2와 연결된 장소는 v2 체크인이 v2 좌표로 검증하므로 v2 명소 좌표를 씀
+  // 데모 위치가 켜져 있으면 고른 장소 좌표를 데모 위치로 쓰고 localStorage에 동기화
   useEffect(() => {
     if (!isMockEnabled || !selectedLocation) return;
-    const legacy =
-      selectedLocation.legacyLocationId !== null ? getLegacyLocation(selectedLocation.legacyLocationId) : undefined;
-    const coords = legacy ? { lat: legacy.lat, lng: legacy.lng } : { lat: selectedLocation.lat, lng: selectedLocation.lng };
+    const coords = { lat: selectedLocation.lat, lng: selectedLocation.lng };
     setMockCoords(coords);
-    localStorage.setItem(MOCK_COORDS_KEY, JSON.stringify({ ...coords, locationId: legacy?.id }));
-  }, [isMockEnabled, selectedLocation, getLegacyLocation]);
+    localStorage.setItem(MOCK_COORDS_KEY, JSON.stringify({ ...coords, placeId: selectedLocation.id }));
+  }, [isMockEnabled, selectedLocation]);
 
   // 실제 GPS 위치 추적 (데모 위치가 꺼져 있을 때만)
   useEffect(() => {
@@ -849,8 +818,7 @@ export default function HomePage() {
           }
           selectedId={selectedId}
           detail={detailSpot}
-          isConnected={isConnected}
-          isLoggedIn={sessionStatus === "user"}
+          isLoggedIn={isLoggedIn}
           scrollRequest={scrollRequest}
           onFocusSpot={handleFocusSpot}
           onOpenDetail={handleOpenDetail}

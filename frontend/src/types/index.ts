@@ -1,24 +1,3 @@
-export interface LocationItem {
-  id: number;
-  name: string;
-  description: string;
-  lat: number;
-  lng: number;
-  radiusMeter: number;
-  // 전국 확장 시 백엔드가 내려줄 지역 (응답 그대로 전달)
-  region?: string;
-}
-
-// GET /v2/regions 응답 (backend/data/regions.json + 온체인 regionId + 명소 수). 7단계에서 제거
-export interface LegacyRegion {
-  name: string;
-  // 온체인 regionId (regions.json 순서 + 1, 백엔드가 계산)
-  regionId: number;
-  center: { lat: number; lng: number };
-  level: number;
-  locationCount: number;
-}
-
 // v3 장소 (GET /places, GET /places/:id)
 export type PlaceKind = "attraction" | "festival";
 
@@ -44,7 +23,7 @@ export interface PlaceItem {
   thumbnailUrl: string | null;
   radiusMeter: number;
   festival: FestivalInfo | null;
-  // v2 체크인과 연결된 명소 id. 없으면 체크인 "준비 중"
+  // v2 명소 id (7단계에서 제거, 화면에서는 쓰지 않음)
   legacyLocationId: number | null;
 }
 
@@ -100,57 +79,114 @@ export interface MerchantApplication {
   reviewedAt: string | null;
 }
 
-// TravelLog v2 getVisits 튜플 (uint32 locationId는 viem에서 number)
-export interface Visit {
-  locationId: number;
-  timestamp: bigint;
-  shared: boolean;
-  photoIPFS: string;
-  memo: string;
+// v3 체크인 (POST /check-ins)
+export type FootprintReason = "no_photo" | "photo_rejected" | "revisit" | "daily_limit";
+export type VerifyStatus = "verified" | "pending" | "rejected";
+export type FootprintStatus = "none" | "pending" | "granted" | "rejected";
+
+export interface FootprintToday {
+  used: number;
+  limit: number;
+  remaining: number;
 }
 
-export interface VerifyVisitResponse {
-  nonce: string;
-  deadline: number;
-  signature: `0x${string}`;
+export interface CheckInResult {
+  stamp: {
+    id: number;
+    placeId: number;
+    placeName: string;
+    regionCode: string;
+    createdAt: string;
+    distanceMeter: number;
+    photoCid: string | null;
+    shared: boolean;
+    memo: string;
+  };
+  footprint: { granted: boolean; reason: FootprintReason | null };
+  photo: { status: VerifyStatus | null; reason: "duplicate_exact" | "duplicate_near" | null };
+  today: FootprintToday;
+  balance: number;
 }
 
-export interface Partner {
-  id: string;
-  name: string;
-  category: string;
-  locationId: number;
-  locationName: string | null;
-  benefit: string;
-}
+export type CheckInErrorCode =
+  | "PLACE_NOT_FOUND"
+  | "FESTIVAL_CLOSED"
+  | "OUT_OF_RANGE"
+  | "ALREADY_STAMPED_TODAY"
+  | "INVALID_PHOTO"
+  | "PHOTO_UNAVAILABLE"
+  | "UPLOAD_FAILED"
+  | "RATE_LIMITED"
+  | "INVALID_INPUT";
 
-export interface BenefitChallenge {
-  message: string;
-  nonce: string;
-  expiresAt: number;
-}
-
-export type BenefitRejectReason =
-  | "CHALLENGE_NOT_FOUND"
-  | "NONCE_USED"
-  | "EXPIRED"
-  | "SIGNATURE_MISMATCH"
-  | "DAILY_LIMIT"
-  | "NOT_VISITED"
-  | "CHAIN_UNAVAILABLE";
-
-export interface BenefitApproved {
-  approved: true;
+// v3 여권 (GET /me/passport)
+export interface RegionMastery {
   code: string;
-  expiresAt: number; // ms
-  partner: Partner;
+  shortName: string;
+  stampedPlaces: number;
+  // 마스터 기준: min(설정값 N, 지역 장소 수)
+  target: number;
+  mastered: boolean;
 }
 
-export interface BenefitRejected {
-  approved: false;
-  reason: BenefitRejectReason;
-  error: string;
-  locationId?: number;
+export interface PassportPlace {
+  placeId: number;
+  name: string;
+  type: PlaceKind;
+  regionCode: string;
+  visits: number;
+  firstStampedAt: string;
+  lastStampedAt: string;
+  footprint: boolean;
+  latestPhotoCid: string | null;
+}
+
+export interface Passport {
+  places: PassportPlace[];
+  regions: RegionMastery[];
+  totals: { stamps: number; places: number; masteredRegions: number };
+  footprints: { balance: number; today: FootprintToday };
+}
+
+// GET /me/stamps
+export interface MyStamp {
+  id: number;
+  createdAt: string;
+  memo: string;
+  shared: boolean;
+  photoCid: string | null;
+  verifyStatus: VerifyStatus | null;
+  footprintStatus: FootprintStatus;
+  footprintReason: FootprintReason | null;
+  placeId: number;
+  placeName: string;
+  placeType: PlaceKind;
+  regionCode: string;
+}
+
+// GET /me/footprints
+export interface FootprintEntry {
+  id: number;
+  kind: "earn" | "hold" | "refund";
+  amount: number;
+  createdAt: string;
+  stampId: number | null;
+  placeId: number | null;
+  placeName: string | null;
+}
+
+// GET /places/:id/feed (지갑 주소 없음)
+export interface FeedItem {
+  id: number;
+  nickname: string;
+  memo: string;
+  photoCid: string | null;
+  createdAt: string;
+}
+
+export interface Page<T> {
+  items: T[];
+  nextCursor: number | null;
 }
 
 declare global {

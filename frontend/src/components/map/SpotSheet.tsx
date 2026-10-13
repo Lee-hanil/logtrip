@@ -21,6 +21,36 @@ export function getSheetHeights(containerHeight: number, hasDetail: boolean) {
   return { collapsed: SHEET_COLLAPSED_H, middle, expanded };
 }
 
+// 축제는 기간 안에서만 도장을 받을 수 있음 (서버도 같은 기준으로 막음)
+function CheckInButton({ spot }: { spot: SpotView }) {
+  const festival = spot.loc.festival;
+  const closedText =
+    festival?.state === "upcoming"
+      ? `D-${festival.daysUntilStart}부터 도장을 받을 수 있어요`
+      : festival?.state === "ended"
+        ? "끝난 축제예요"
+        : null;
+  if (closedText) {
+    return (
+      <button
+        type="button"
+        disabled
+        className="block w-full py-4 rounded-btn bg-line text-muted text-center text-base font-extrabold"
+      >
+        {closedText}
+      </button>
+    );
+  }
+  return (
+    <Link
+      href={`/check-in/${spot.loc.id}`}
+      className="block w-full py-4 rounded-btn bg-point text-white text-center text-base font-extrabold"
+    >
+      도장 찍기
+    </Link>
+  );
+}
+
 function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
@@ -39,7 +69,6 @@ export function SpotSheet({
   emptyText,
   selectedId,
   detail,
-  isConnected,
   isLoggedIn,
   scrollRequest,
   onFocusSpot,
@@ -54,9 +83,7 @@ export function SpotSheet({
   emptyText: string;
   selectedId: number | null;
   detail: SpotView | null;
-  // v2 지갑 연결 여부 (v2 방문 표시용, 3a 단계에서 제거)
-  isConnected: boolean;
-  // 로그인했으면 "새 체크인 준비 중", 아니면 "로그인하고 도장 모으기"
+  // 로그인했으면 "도장 찍기"와 내 도장 여부, 아니면 "로그인하고 도장 모으기"
   isLoggedIn: boolean;
   // 마커를 눌렀을 때 부모가 보내는 "이 카드로 스크롤" 요청 (nonce가 바뀌면 실행)
   scrollRequest: { id: number; nonce: number } | null;
@@ -233,8 +260,7 @@ export function SpotSheet({
                 )}
               </div>
               <div className="flex items-center justify-between text-sm min-h-5">
-                {/* v2 지갑이 연결돼 있고 v2와 연결된 장소일 때만 v2 방문 여부 */}
-                {isConnected && detail.loc.legacyLocationId !== null ? (
+                {isLoggedIn ? (
                   detail.visited ? (
                     <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
                       <Check className="w-4 h-4" strokeWidth={3} aria-hidden="true" />
@@ -251,13 +277,7 @@ export function SpotSheet({
                 )}
               </div>
               {isLoggedIn ? (
-                <button
-                  type="button"
-                  disabled
-                  className="block w-full py-4 rounded-btn bg-line text-muted text-center text-base font-extrabold"
-                >
-                  새 체크인 준비 중
-                </button>
+                <CheckInButton spot={detail} />
               ) : (
                 <Link
                   href="/login"
@@ -276,7 +296,7 @@ export function SpotSheet({
                   <SpotRow
                     spot={spot}
                     selected={spot.loc.id === selectedId}
-                    isConnected={isConnected}
+                    isLoggedIn={isLoggedIn}
                     onOpen={() => onOpenDetail(spot.loc.id)}
                   />
                 </li>
@@ -293,7 +313,7 @@ export function SpotSheet({
                   key={spot.loc.id}
                   spot={spot}
                   selected={spot.loc.id === selectedId}
-                  isConnected={isConnected}
+                  isLoggedIn={isLoggedIn}
                   onOpen={() => onOpenDetail(spot.loc.id)}
                 />
               ))}

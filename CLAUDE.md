@@ -6,7 +6,7 @@ LogTrip v3: a travel sticker book where GPS + in-app-camera check-ins earn **sta
 
 **`docs/v3-design.md` is the source of truth for features.** If this file and the design disagree, the design wins; point out the mismatch.
 
-**Migration status:** the code is still v2 (MetaMask, Ethereum Sepolia, every visit on-chain via `TravelLog.recordVisit`, 44 landmarks in JSON, 6-digit benefit codes). It is being replaced step by step in the order of design §11. The "Current code (v2)" section below describes what exists today; update it as each step lands.
+**Migration status:** steps 1, 2, and 3a are done (DB places, login and server wallets, DB stamps and footprints). MetaMask/wagmi and the on-chain check-in are gone. Coupons (steps 4–5) and the stamp proof (step 6) are not built yet. The "What is left of v2" section lists what remains; update it as each step lands.
 
 **Decisions:**
 - DB: local PostgreSQL installed with Homebrew, two databases: `logtrip_dev` and `logtrip_test`. No pg-mem. Schema and migrations with Prisma.
@@ -29,7 +29,7 @@ Three independent npm packages (`contracts/`, `backend/`, `frontend/`) with no r
 - Never put keys in code or commits. Server-held user keys are encrypted with a master key from `process.env`; never log or return them.
 - Separate on-chain roles: MINTER (issue), REDEEMER (burn on use), ADMIN. Use OpenZeppelin `AccessControl` + `Pausable`, custom errors, and no user-to-user transfers on coupons.
 - No sale/trading NFTs, ERC-721, or SBTs. Coupons are allowed as ERC-1155 vouchers (`LogTripCoupon`, one token ID per campaign) with user-to-user transfers blocked. Stamps are DB records, not tokens.
-- Any one-time proof (QR, challenge, signature) carries a random nonce, a short expiry, and is consumed exactly once; check in a fixed order and return a specific error code for each failure (the v2 `/benefits/verify` order is the model).
+- Any one-time proof (QR, challenge, signature) carries a random nonce, a short expiry, and is consumed exactly once; check in a fixed order and return a specific error code for each failure (`POST /check-ins` in step 3a is the model).
 - When a value is signed or hashed on one side and checked on another (Merkle leaves, QR payloads), keep the encoding defined in one place and test both sides against it.
 - Coupon claim / exchange / redeem are state machines in `coupon_ops` (design §5 "상태와 멱등성"): reserve first (footprint hold, coupon lock), then send the transaction, then confirm; retry at most 3 times, checking the previous tx receipt before resending; on final failure refund or unlock. Every request carries an `Idempotency-Key` (unique per user); state changes use conditional updates on the previous status.
 - Gas is paid by the operator wallet; rate-limit every endpoint that triggers a transaction.
@@ -46,7 +46,7 @@ Concept: "regional color sticker book" for people in their 20s. Light, crisp, ap
 
 - **Stickers:** stamps and badges look like stickers: thick white border, slight tilt, short shadow (`.sticker` in `globals.css`, tilt via `--tilt`).
 - **Tokens** (`tailwind.config.ts`): ink navy `ink #14193A` (text, primary buttons), `bg #F5F6FA`, `card #FFFFFF`, `line #E3E6EF` (thin borders), `muted #6B7088`, electric blue `point #3D5AFE`, lemon `lemon #FFE14D` (badges, highlights, and festival pins/badges only).
-- **Region colors:** each region has its own color, used the same way in chips, map markers, progress, and badges. The mapping lives only in `frontend/src/theme/regions.ts` (`getRegionColor(name)` returns `{fill, tint, on}`). Unknown or missing regions get `DEFAULT_REGION_COLOR`. Region order and names come from `GET /regions` (`shortName`, keyed by TourAPI 시·도 code); never hardcode them elsewhere. The 16 시·도 fills plus lemon are at least CIEDE2000 ΔE 14 apart, and ink navy reaches 4.5:1 on every fill; re-check both when changing a color. v2-only region names stay in `LEGACY_REGION_COLORS` until step 7. Festivals use `FESTIVAL_COLOR` (lemon) for pins and the "진행 중"/"D-n" badge (`components/map/FestivalBadge.tsx`), never a region color; pins stay text-free, so the badge goes on labels and cards.
+- **Region colors:** each region has its own color, used the same way in chips, map markers, progress, and badges. The mapping lives only in `frontend/src/theme/regions.ts` (`getRegionColor(name)` returns `{fill, tint, on}`). Unknown or missing regions get `DEFAULT_REGION_COLOR`. Region order and names come from `GET /regions` (`shortName`, keyed by TourAPI 시·도 code); never hardcode them elsewhere. The 16 시·도 fills plus lemon are at least CIEDE2000 ΔE 14 apart, and ink navy reaches 4.5:1 on every fill; re-check both when changing a color. Festivals use `FESTIVAL_COLOR` (lemon) for pins and the "진행 중"/"D-n" badge (`components/map/FestivalBadge.tsx`), never a region color; pins stay text-free, so the badge goes on labels and cards.
 - **Font:** Pretendard only, with weights 400/600/800 for hierarchy. No Black Han Sans, IBM Plex Mono, or Noto Sans KR. Use `tabular-nums` for numbers.
 - **Radius hierarchy:** large sheet `rounded-sheet` 28px, card `rounded-card` 20px, button `rounded-btn` 16px, chip `rounded-full`. Don't give every element the same radius or the same grey shadow. Keep shadows very faint (`shadow-sheet`, `shadow-sticker`, `shadow-float`) and separate things with thin `border-line` borders instead.
 - **Don't use:** page numbers like "PAGE 01", lat/lng headers, English all-caps labels, meta text joined with dots, buttons with arrows (→), or government terms like "출입국/사증/색인". Use only "여권", "도장", "뱃지", "발자국", "쿠폰".
@@ -64,7 +64,7 @@ npx hardhat test                                  # all tests (node:test + viem)
 npx hardhat test nodejs test/TravelLog.ts         # single test file
 npx hardhat keystore set SEPOLIA_RPC_URL          # also SEPOLIA_PRIVATE_KEY
 ```
-v2-only scripts (to be replaced for Base Sepolia): `deploy:sepolia`, `register:sepolia`, `check:sepolia`, `export:shared`. For test writing, `hardhat.config.ts`, or network interaction, use the `hardhat` / `hardhat-toolbox-viem` skills under `contracts/.agents/skills/` (see `contracts/CLAUDE.md`). `test/BackendIntegration.ts` imports `../../backend/dist/app.js`, so run `npm run build` in `backend/` first.
+v2-only scripts (to be replaced for Base Sepolia): `deploy:sepolia`, `register:sepolia`, `check:sepolia`, `export:shared`. For test writing, `hardhat.config.ts`, or network interaction, use the `hardhat` / `hardhat-toolbox-viem` skills under `contracts/.agents/skills/` (see `contracts/CLAUDE.md`). `test/BackendIntegration.ts` imports `../../backend/dist/app.js` and calls the v2 `/verify-visit`, which step 3a removed from the backend, so it now fails (the other 20 pass). It is left alone until the contracts step replaces it.
 
 ### backend/ (Express, ESM TypeScript, Prisma 7 + PostgreSQL 16, port 4000)
 ```bash
@@ -103,7 +103,7 @@ npx next build --no-lint   # plain `npm run build` also runs ESLint, which we do
 - **Map** (`app/page.tsx`): places come from `hooks/usePlaces.ts`. It refetches on each user-made `idle` (bbox rounded to about 100m, previous data kept), and markers are diffed by id.
   - Region chips (`RegionChips`) use 시·도 codes, plus a "축제만 보기" toggle; a chip fits the region's `bounds`.
   - With a region selected, labels are de-overlapped with `pickVisibleLabels` at any zoom. There are too many places to show them all, so `placeLabels` is no longer used here.
-  - Only v2-linked places get "도장 찍기" (→ `/check-in/{v2 id}`, demo coordinates taken from the v2 location) and on-chain visited state. All others show "준비 중".
+  - The sheet's stamp button and "visited" state are described in step 3a.
   - The overall progress bar is gone until step 3a.
 
 ## v3 so far (step 2: login, roles, server wallets)
@@ -127,18 +127,55 @@ npx next build --no-lint   # plain `npm run build` also runs ESLint, which we do
   - `hooks/useSession.ts` (`["me"]`, `credentials: "include"`) is the only source of login state; `config/backend.ts` holds `BACKEND_URL`.
   - `TopBar` shows `AccountChip` (nickname, role pill for merchant/admin, a menu with 내 정보 and 로그아웃) instead of the wallet chip.
   - Pages: `/login` (Kakao and Google buttons follow each brand's guide), `/me` (wallet address only as small grey text), and `/merchant/apply`.
-  - The map sheet's stamp button shows "새 체크인 준비 중" (disabled) when logged in, and "로그인하고 도장 모으기" → `/login` otherwise. Map and places need no login.
-  - v2 pages keep their own MetaMask buttons; `Web3Provider` and `NetworkBanner` stay until step 3a.
+  - Map and places need no login; logged-out users see "로그인하고 도장 모으기" → `/login`.
 - **Contracts:** `hardhat.config.ts` has a `baseSepolia` network (chainId 84532, `chainType: "op"`). It reads `BASE_SEPOLIA_RPC_URL` and `BASE_SEPOLIA_ADMIN_KEY` from the Hardhat keystore.
 
-## Current code (v2, being replaced)
+## v3 so far (step 3a: stamps and footprints)
 
-What still exists and how it maps to v3 (see design §1 table):
+- **Rules** (`backend/src/services/checkin.ts`):
+  - Every check-in that passes GPS (and the festival period) gives a stamp, kept forever, with or without a photo.
+  - A footprint (+1 `earn` in `footprint_ledger`) needs a photo that passes checks. At most one footprint per place for life: a place where the user already has a granted or pending footprint is a revisit. A place stamped earlier without a photo can still earn one later.
+  - Daily cap `DAILY_FOOTPRINT_LIMIT` = 6 per KST day, counted at check-in time (granted + pending).
+  - Same place: one stamp per KST day (`stamps (user_id, place_id, kst_date)` unique). A second request gets 409 `ALREADY_STAMPED_TODAY`.
+  - Festivals accept check-ins only while today (KST) is between `event_start` and `event_end`.
+  - The balance is always `SUM(footprint_ledger.amount)`. `footprint_ledger.stamp_id` is unique, so a stamp can be credited only once.
+- **Check order** in `POST /check-ins`, each failure with its own code:
+  1. Place (404 `PLACE_NOT_FOUND`).
+  2. Festival period (403 `FESTIVAL_CLOSED`).
+  3. Haversine radius (403 `OUT_OF_RANGE`, with `distanceMeter` and `radiusMeter`).
+  4. Already stamped today (409 `ALREADY_STAMPED_TODAY`).
+  5. Photo format (400/413 `INVALID_PHOTO`).
+  6. Duplicate check.
+  7. Pinata upload (502 `UPLOAD_FAILED`, nothing saved; 503 `PHOTO_UNAVAILABLE` without `PINATA_JWT`).
+  8. A transaction that first locks the user row (`SELECT … FOR UPDATE`), re-checks duplicates, then revisit, then the daily cap, then writes the stamp and ledger row. The lock is what keeps concurrent requests under the cap; a test fails without it.
 
-- **Data:** `backend/data/locations.json` (44 landmarks), `regions.json` (11 custom regions), `partners.json`. Served by `GET /locations`, `/v2/regions`, `/partners`. Frontend fetches them only through `hooks/useLocations.ts` and `hooks/useLegacyRegions.ts` (passport, check-in, benefits, `useRegionProgress`); on failure pages show `components/LocationsStatus.tsx`, never a stale list.
-- **Check-in:** `check-in/[id]` resizes a photo (1280px, JPEG 0.8) → `POST /upload` (multer, magic-byte check, 5MB, Pinata IPFS, returns bare CID) → `POST /verify-visit` (Haversine in `backend/src/utils/haversine.ts`, authoritative) → backend signature (`services/signer.ts`, EIP-191 over `user, locationId, nonce, deadline, chainId, contract`) → user's MetaMask calls `TravelLog.recordVisit`. v3 keeps the GPS and upload parts and drops the signature + user transaction.
-- **Reads:** `hooks/useMyVisits.ts` turns `getVisits` into stamps (one per location, repeat visits as ×N, distinct-location counts); visits whose location is gone are hidden. The feed (`feed/[id]`) scans `VisitRecorded` logs via `utils/visitLogs.ts`. Both become DB reads in v3.
-- **Map mechanics kept from v2:** `MarkerClusterer` (SDK loaded with `libraries=clusterer`, `minLevel` = `LABEL_MAX_LEVEL + 1`), label overlays de-overlapped per `idle` (`utils/mapLabels.ts`, `LABEL_MAX_LEVEL` 7), fits (`utils/mapFit.ts`), the three-snap `SpotSheet`. Demo location only with `NEXT_PUBLIC_DEMO_MODE=true` (`config/demo.ts`).
-- **Benefits:** challenge → `useSignMessage` → `/benefits/verify` → 6-digit code, state in memory (`services/benefits.ts`). Replaced by footprint-based ERC-1155 coupons and one-minute QR redemption.
-- **Shared metadata:** `shared/TravelLog.json` (address, deployBlock, chainId, signer, ABI) is read by `frontend/src/config/contract.ts` and `backend/src/config.ts`; the same single-source pattern should be used for `LogTripCoupon` / `StampAnchor`.
-- **Env loading:** backend reads `backend/.env`, then the repo-root `.env`; tests bypass env with `createApp(customConfig)`.
+  Footprint reasons are `no_photo | photo_rejected | revisit | daily_limit` (`stamps.footprint_reason`, first match wins).
+- **Photos** (`services/photo.ts`):
+  - Magic bytes allow only jpeg, png, and webp, up to 5MB. sharp `rotate()` then re-encodes to a JPEG of at most 1600px, which drops EXIF/GPS.
+  - `image_hash` is the sha256 of the original bytes (exact duplicate). `image_dhash` is a 64-bit dHash of the re-encoded image, stored as a signed BIGINT; a near duplicate is a Hamming distance ≤ `DHASH_NEAR_DISTANCE` (5) via `bit_count(int8send(a # b))`.
+  - Photos are compared against every user's photos. A duplicate still gets the stamp, with `verify_status=rejected`, a `verify_reason`, and the matched stamp in `verification`; it is not uploaded.
+  - `verify_status` is null without a photo, and `verified` when the photo passes. `pending` is reserved for 3b (reference-image similarity).
+- **Rate limit and CSRF:** check-ins are limited per user (`CHECKIN_RATE_LIMIT_WINDOW_MS` / `CHECKIN_RATE_LIMIT_MAX`, default 10 per 10 minutes, 429 `RATE_LIMITED`). Because the request is multipart, `requireClientHeader` requires an `X-LogTrip-Client` header instead of JSON.
+- **Other API** (`routes/stamps.ts`):
+  - `GET /me/passport` returns places with visit counts and the latest photo, region mastery, totals, and `{balance, today}`.
+  - `GET /me/stamps?placeId=&cursor=` and `GET /me/footprints?cursor=` are paged by id descending.
+  - `PATCH /stamps/:id {shared}` accepts JSON only and the caller's own stamps only.
+  - `GET /places/:id/feed?cursor=` is public and returns shared stamps only, newest first: nickname, memo, photoCid, and time, never user id or wallet.
+- **Region master** (`services/passport.ts` `getRegionMastery`): a user masters a region after stamps at `REGION_MASTER_COUNT` (default 10) distinct places in it, or at every place if the region has fewer. `places.is_master_spot` is unused. Coupon SPECIAL conditions should call the same function.
+- **Frontend:**
+  - `utils/api.ts` (`api()`, `ApiError`) is used for backend calls with cookies. Hooks: `hooks/usePassport.ts` (`["passport"]`, invalidated after a check-in and cleared on logout) and `hooks/usePlace.ts` (place and feed).
+  - Map sheet: when logged in, "도장 찍기" → `/check-in/{placeId}`. A festival outside its period shows a disabled "D-n부터…" or "끝난 축제예요". "도장 받음" comes from the passport.
+  - `/check-in/[id]` has three steps: location → `components/checkin/CameraCapture.tsx` (`getUserMedia` + canvas; there is no file input) with "사진 없이 계속" warning that no footprint follows → memo + feed toggle. The result shows the slam, "발자국 +1" or the reason (`utils/footprint.ts`), the balance, and what is left today.
+  - `/passport`: summary, footprint balance and history, master badges (server-calculated), and per-region stickers with `stampedPlaces/target`. A sticker sheet lists that place's stamps with a share toggle.
+  - `/feed/[id]` is keyed by place id. `/benefits` is a "쿠폰을 준비하고 있어요" placeholder until step 5.
+  - The app is wrapped in `components/providers/QueryProvider.tsx`; wagmi and viem are no longer frontend dependencies.
+
+## What is left of v2
+
+- **Data:** `backend/data/locations.json`, `regions.json`, and `partners.json` are still served by `GET /locations`, `/v2/regions`, and `/partners`, but the frontend no longer calls them. `locations.json` is still used by `npm run link:legacy` (`places.legacy_location_id`), which is to be removed in step 7.
+- **Removed in 3a:**
+  - Backend: `/verify-visit`, `/upload`, `/benefits/*`, `services/signer.ts`, `chain.ts`, `benefits.ts`, and the shared/TravelLog.json read in `config.ts`.
+  - Frontend: wagmi, viem, the contract config, MetaMask buttons, `useMyVisits`, `visitLogs`, `useLocations`, and `useLegacyRegions`.
+- **Map mechanics kept from v2:** `MarkerClusterer` (SDK loaded with `libraries=clusterer`, `minLevel` = `LABEL_MAX_LEVEL + 1`), label overlays de-overlapped per `idle` (`utils/mapLabels.ts`, `LABEL_MAX_LEVEL` 7), fits (`utils/mapFit.ts`), and the three-snap `SpotSheet`. Demo location only with `NEXT_PUBLIC_DEMO_MODE=true` (`config/demo.ts`; the saved coordinates now carry `placeId`).
+- **Shared metadata:** `shared/TravelLog.json` is now read only by contracts scripts. Use the same single-source pattern (address, deploy block, chain id, ABI in `shared/`) for `LogTripCoupon` / `StampAnchor`.
+- **Env loading:** the backend reads `backend/.env`, then the repo-root `.env`. Tests bypass env with `createApp(customConfig)`.

@@ -53,3 +53,15 @@ export function requireJson(req, res, next) {
     }
     next();
 }
+export const CLIENT_HEADER = "X-LogTrip-Client";
+/**
+ * JSON이 아닌 상태 변경 요청(multipart 체크인)용 CSRF 방어. 다른 사이트의 form 전송은 임의 헤더를 붙일 수 없고,
+ * fetch로 붙이면 CORS 사전 요청에서 허용 목록 밖 주소가 막힘
+ */
+export function requireClientHeader(req, res, next) {
+    if (!req.get(CLIENT_HEADER)) {
+        res.status(415).json({ error: `${CLIENT_HEADER} 헤더를 붙여 보내 주세요.` });
+        return;
+    }
+    next();
+}

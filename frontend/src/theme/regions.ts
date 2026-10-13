@@ -39,15 +39,6 @@ const REGION_COLORS: Record<string, RegionColor> = {
   제주: make("#D96A21", "#FAEAE0"),
 };
 
-// v2 지역 중 v3에 같은 이름이 없는 것 (v2 여권·혜택 화면용). 7단계에서 제거
-const LEGACY_REGION_COLORS: Record<string, RegionColor> = {
-  "경기·인천": make("#8C6BFF", "#EEE9FF"),
-  충청: make("#9CCB2E", "#F0F7DD"),
-  전주: make("#FF6A3D", "#FFE8E1"),
-  전남: make("#14B8A6", "#DFF5F2"),
-  경주: make("#C9A227", "#F6F0D9"),
-};
-
 // 축제 핀과 "진행 중"/"D-n" 배지: 레몬(하이라이트 색). 지역색과 겹치지 않음
 export const FESTIVAL_COLOR: RegionColor = make("#FFE14D", "#FFFBE6");
 
@@ -56,5 +47,5 @@ export const DEFAULT_REGION_COLOR: RegionColor = make("#A3A9BA", "#ECEEF3");
 
 export function getRegionColor(name?: string | null): RegionColor {
   if (!name) return DEFAULT_REGION_COLOR;
-  return REGION_COLORS[name] ?? LEGACY_REGION_COLORS[name] ?? DEFAULT_REGION_COLOR;
+  return REGION_COLORS[name] ?? DEFAULT_REGION_COLOR;
 }
