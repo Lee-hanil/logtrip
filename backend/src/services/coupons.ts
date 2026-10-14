@@ -663,39 +663,6 @@ export async function processCouponQueue(db: Db, chain: CouponChain, options: Qu
   return summary;
 }
 
-/** 서버에서 큐를 계속 돌림 (한 번에 한 바퀴만). kick()으로 바로 한 바퀴 더 */
-export function startCouponQueue(db: Db, chain: CouponChain, intervalMs = 15_000, now: () => number = Date.now) {
-  let running = false;
-  let again = false;
-  const tick = async () => {
-    if (running) {
-      again = true;
-      return;
-    }
-    running = true;
-    try {
-      do {
-        again = false;
-        const s = await processCouponQueue(db, chain, { nowMs: now() });
-        const total = s.campaignsCreated + s.campaignsFailed + s.confirmed + s.refunded + s.retried;
-        if (total > 0) {
-          console.log(
-            `[coupon-queue] 캠페인 생성 ${s.campaignsCreated}, 생성 실패 ${s.campaignsFailed}, 발급 ${s.confirmed}, 환불 ${s.refunded}, 다시 시도 ${s.retried}`
-          );
-        }
-      } while (again);
-    } catch (error) {
-      console.error("[coupon-queue] 실행 실패:", (error as Error)?.message ?? error);
-    } finally {
-      running = false;
-    }
-  };
-  const timer = setInterval(() => void tick(), intervalMs);
-  timer.unref();
-  void tick(); // 시작 때 재조정
-  return { kick: () => void tick(), stop: () => clearInterval(timer) };
-}
-
 // ── 캠페인 ──
 
 export function costFor(tier: CouponTier, costs: TierCosts, specialCost: number | null): number {

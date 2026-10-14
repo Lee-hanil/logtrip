@@ -21,6 +21,8 @@ import { createVerificationRouter } from "./routes/verifications.js";
 import { createCampaignRouter } from "./routes/campaigns.js";
 import { createCouponRouter } from "./routes/coupons.js";
 import { createRedemptionRouter } from "./routes/redemptions.js";
+import { createAnchorRouter } from "./routes/anchors.js";
+import type { AnchorChain } from "./services/anchorChain.js";
 
 export interface AppDeps {
   // 테스트에서 만료/날짜 변경을 재현하기 위한 시계 (ms)
@@ -39,6 +41,8 @@ export interface AppDeps {
   couponQueue?: { kick(): void };
   // 쿠폰 사용(소각) 큐 (REDEEMER 키). 없어도 가게 사용 처리는 되고, 소각만 나중에
   redeemQueue?: { kick(): void };
+  // StampAnchor 읽기 (도장 검증하기). 없으면 검증하기는 503, 테스트는 가짜를 주입
+  anchorChain?: AnchorChain;
 }
 
 export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps = {}) {
@@ -161,6 +165,13 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
 
   // v3: 운영자 사진 인증 기록 (보기 전용)
   app.use(createVerificationRouter({ db }));
+  app.use(
+    createAnchorRouter({
+      db,
+      chain: deps.anchorChain ?? null,
+      verifyRateLimit: { windowMs: activeConfig.anchor.verifyRateLimitWindowMs, limit: activeConfig.anchor.verifyRateLimitMax },
+    })
+  );
 
   // v3: 캠페인(가게 신청·운영자 승인), 쿠폰샵·받기·쿠폰함
   const kickQueue = () => deps.couponQueue?.kick();

@@ -77,7 +77,7 @@ export function basescanTxUrl(txHash: string): string {
 }
 
 // 에러 체인에서 컨트랙트 커스텀 에러 이름 (없으면 null)
-function revertName(error: unknown): string | null {
+export function revertName(error: unknown): string | null {
   if (!(error instanceof BaseError)) return null;
   const reverted = error.walk((e) => e instanceof ContractFunctionRevertedError);
   if (!(reverted instanceof ContractFunctionRevertedError)) return null;
@@ -85,7 +85,7 @@ function revertName(error: unknown): string | null {
 }
 
 // 키나 URL이 섞이지 않게 짧은 메시지만
-function shortMessage(error: unknown): string {
+export function shortMessage(error: unknown): string {
   const message = error instanceof BaseError ? error.shortMessage : error instanceof Error ? error.message : String(error);
   return message.split("\n")[0].slice(0, 200);
 }

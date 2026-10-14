@@ -35,6 +35,7 @@ function menuLinks(user: SessionUser): { href: string; label: string }[] {
       { href: "/admin/merchants", label: "가게 승인" },
       { href: "/admin/campaigns", label: "캠페인 승인" },
       { href: "/admin/redemptions", label: "소각 확인" },
+      { href: "/admin/anchors", label: "도장 고정 기록" },
       { href: "/admin/verifications", label: "사진 인증 기록" }
     );
   }

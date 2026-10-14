@@ -4,7 +4,8 @@ import { createDb } from "./db.js";
 import { createClipAnalyzer } from "./services/clip.js";
 import { createViemCouponChain, createViemRedeemerChain, type CouponChain, type RedeemerChain } from "./services/couponChain.js";
 import { startRedeemQueue } from "./services/couponRedeem.js";
-import { startCouponQueue } from "./services/coupons.js";
+import { createViemAnchorChain, type AnchorChain } from "./services/anchorChain.js";
+import { startMinterQueue } from "./services/minterQueue.js";
 import { createImageFetcher } from "./services/photoCheck.js";
 import { createStoredPhotoFetcher, startPhotoRecheck } from "./services/recheck.js";
 import { logStartupCheck } from "./startupCheck.js";
@@ -25,7 +26,33 @@ if (db && config.baseSepoliaRpcUrl && config.minterPrivateKey && config.couponDe
     console.warn("[LogTrip Backend] 쿠폰 체인 설정을 읽지 못했어요:", (error as Error).message.split("\n")[0]);
   }
 }
-const couponQueue = db && couponChain ? startCouponQueue(db, couponChain) : undefined;
+// 도장 루트 고정 (StampAnchor): shared/StampAnchor.json + RPC가 있으면 검증하기(읽기)가 켜지고, MINTER 키까지 있으면 매일 고정도
+let anchorChain: AnchorChain | null = null;
+if (config.baseSepoliaRpcUrl && config.anchorDeployment) {
+  try {
+    anchorChain = createViemAnchorChain({
+      rpcUrl: config.baseSepoliaRpcUrl,
+      privateKey: config.minterPrivateKey || undefined,
+      deployment: config.anchorDeployment,
+    });
+  } catch (error) {
+    console.warn("[LogTrip Backend] StampAnchor 설정을 읽지 못했어요:", (error as Error).message.split("\n")[0]);
+  }
+}
+const anchorSender = db && anchorChain?.anchorerAddress ? anchorChain : null;
+
+// MINTER 큐: 쿠폰과 도장 고정이 같은 키를 쓰므로 한 큐에서 차례로
+const minterQueue =
+  db && (couponChain || anchorSender)
+    ? startMinterQueue(db, {
+        coupon: couponChain,
+        anchor: anchorSender
+          ? { chain: anchorSender, options: { delayMs: config.anchor.delayMs, maxAttempts: config.anchor.maxAttempts } }
+          : null,
+      })
+    : undefined;
+// 쿠폰 받기는 쿠폰 체인이 있을 때만 (없으면 503)
+const couponQueue = couponChain ? minterQueue : undefined;
 
 // 쿠폰 사용(소각) 큐: REDEEMER 키로 따로 (MINTER와 nonce 분리)
 let redeemerChain: RedeemerChain | null = null;
@@ -42,7 +69,7 @@ if (db && config.baseSepoliaRpcUrl && config.redeemerPrivateKey && config.coupon
 }
 const redeemQueue = db && redeemerChain ? startRedeemQueue(db, redeemerChain) : undefined;
 
-const app = createApp({}, { db: db ?? undefined, photoAnalyzer, fetchReferenceImage, couponQueue, redeemQueue });
+const app = createApp({}, { db: db ?? undefined, photoAnalyzer, fetchReferenceImage, couponQueue, redeemQueue, anchorChain: anchorChain ?? undefined });
 
 app.listen(config.port, () => {
   console.log(`[LogTrip Backend] API server listening on port ${config.port}`);
@@ -69,6 +96,15 @@ app.listen(config.port, () => {
         }
       })
       .catch(() => console.warn("[LogTrip Backend] MINTER 잔액을 읽지 못했어요. BASE_SEPOLIA_RPC_URL을 확인하세요."));
+  }
+
+  // 도장 루트 고정 상태
+  if (anchorSender) {
+    console.log(`[LogTrip Backend] 도장 고정 켜짐: StampAnchor ${config.anchorDeployment!.address} (매일 KST 0시 ${Math.round(config.anchor.delayMs / 60000)}분 뒤 전날 도장)`);
+  } else if (!config.anchorDeployment) {
+    console.log("[LogTrip Backend] shared/StampAnchor.json이 없어 도장 고정이 꺼져 있어요. contracts에서 npm run deploy:anchor 후 다시 시작하세요.");
+  } else {
+    console.log("[LogTrip Backend] 도장 고정 꺼짐: BASE_SEPOLIA_RPC_URL과 MINTER_PRIVATE_KEY가 있어야 해요 (검증하기는 RPC만 있으면 켜짐).");
   }
 
   // REDEEMER 잔액 확인 (쿠폰 소각 가스비)

@@ -18,11 +18,13 @@
     "places:featured": "tsx scripts/apply-featured.ts",
     "places:genres": "tsx scripts/apply-genres.ts",
     "places:curate": "tsx scripts/apply-curation.ts",
+    "anchor:run": "tsx scripts/anchor-run.ts",
     "sync:sigungu": "tsx scripts/sync-sigungu.ts",
     "dev:grant-footprints": "tsx scripts/dev-grant-footprints.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.0",
+    "@openzeppelin/merkle-tree": "1.0.8",
     "@prisma/adapter-pg": "7.10.0",
     "@prisma/client": "7.10.0",
     "cookie-parser": "1.4.7",

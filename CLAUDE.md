@@ -6,7 +6,7 @@ LogTrip v3: a travel sticker book where GPS + in-app-camera check-ins earn **sta
 
 **`docs/v3-design.md` is the source of truth for features.** If this file and the design disagree, the design wins; point out the mismatch.
 
-**Migration status:** steps 1–5 are done (DB places, login and server wallets, DB stamps and footprints, automatic photo checks, the `LogTripCoupon` contract on Base Sepolia, merchant/campaign approval, coupon claim, swap, and QR redeem). Next is step 6 (StampAnchor) and step 7 (cleanup). MetaMask/wagmi and the on-chain check-in are gone. Coupons (steps 4–5) and the stamp proof (step 6) are not built yet. The "What is left of v2" section lists what remains; update it as each step lands.
+**Migration status:** steps 1–6 are built (DB places, login and server wallets, DB stamps and footprints, automatic photo checks, the `LogTripCoupon` contract on Base Sepolia, merchant/campaign approval, coupon claim, swap, QR redeem, and the `StampAnchor` daily Merkle root with proof checks). `StampAnchor` is not deployed yet (`npm run deploy:anchor`, run by the owner). Next is step 7 (cleanup). MetaMask/wagmi and the on-chain check-in are gone. The "What is left of v2" section lists what remains; update it as each step lands.
 
 **Decisions:**
 - DB: local PostgreSQL installed with Homebrew, two databases: `logtrip_dev` and `logtrip_test`. No pg-mem. Schema and migrations with Prisma.
@@ -68,6 +68,10 @@ npx hardhat test nodejs test/LogTripCoupon.ts     # coupon tests
 npm run gas:coupon        # gas table for LogTripCoupon (local, production profile)
 npm run deploy:coupon     # Base Sepolia deploy via Ignition (asks keystore password, prints role addresses + ADMIN balance, needs y)
 npm run export:coupon     # ignition/deployments/base-sepolia-coupon-v1 -> shared/LogTripCoupon.json
+npx hardhat test nodejs test/StampAnchor.ts     # stamp anchor tests
+npm run gas:anchor        # gas table for StampAnchor (local, production profile)
+npm run deploy:anchor     # Base Sepolia deploy via Ignition (ADMIN deploys, ANCHOR_ROLE = MINTER address; prints addresses + balances, needs y)
+npm run export:anchor     # ignition/deployments/base-sepolia-anchor-v1 -> shared/StampAnchor.json
 npm run fund:base-sepolia # bridge Sepolia ETH to the three role wallets on Base Sepolia (needs y)
 ```
 v2-only scripts (to be replaced for Base Sepolia): `deploy:sepolia`, `register:sepolia`, `check:sepolia`, `export:shared`. For test writing, `hardhat.config.ts`, or network interaction, use the `hardhat` / `hardhat-toolbox-viem` skills under `contracts/.agents/skills/` (see `contracts/CLAUDE.md`). The v2 backend integration test (`test/BackendIntegration.ts`) was deleted in step 4; v2 lives on in the `v2.0` tag.
@@ -83,6 +87,7 @@ npm run sync:tourapi -- --dry-run   # estimate counts + API calls first (about 4
 npm run sync:tourapi   # TourAPI → places. --region 11, --kind attraction|culture|festival, --max-calls 900 (split across days), --refresh, --page-size, --delay, --no-link
 npm run link:legacy    # re-link v2 locations.json to places (no TourAPI calls)
 npm run places:featured   # re-apply the featured-place rule from stored categories after editing data/featured-*.json (no TourAPI calls)
+npm run anchor:run -- --day 2026-10-14   # create that day's pending anchors row; the running server's MINTER queue sends it. --send-now sends from the script (server must be off, asks y). Today is refused in production, allowed with a warning in dev
 npm run places:curate -- --dry-run   # preview curation per 시·도 (no DB writes); drop --dry-run to apply; --fill S,A,B,C previews other grades
 npm run places:genres     # recompute map genres from stored categories after editing data/genres.json (no TourAPI calls)
 npm run sync:sigungu      # 시·군·구 names via ldongCode2 (1 call); --no-fetch only recomputes the city grouping
@@ -265,7 +270,7 @@ There is no human review queue; every decision is automatic (design §4).
   - Chain states: `queued → submitted → created | failed`. `CampaignExists` counts as created.
 - **Claim state machine** (`services/coupons.ts`):
   - `POST /coupons/claim {campaignId}` needs an `Idempotency-Key`. In one transaction under the user row lock, it checks open/condition/balance, reserves `remaining - 1` (conditional), and creates the op `held` with `opId = keccak256("logtrip:op:"+uuid)`. The same (user, key) returns the same op.
-  - The queue (`processCouponQueue`, `startCouponQueue` in `index.ts`, `kick()` after claim/approve) is one MINTER transaction at a time. It simulates then sends, sets `submitted` + txHash, then reads the receipt.
+  - The queue (`processCouponQueue`, run by `startMinterQueue` in `services/minterQueue.ts` together with stamp anchoring, `kick()` after claim/approve) is one MINTER transaction at a time. It simulates then sends, sets `submitted` + txHash, then reads the receipt.
   - Outcomes:
     - Success, or `OperationAlreadyUsed`, or reverted but `isOperationUsed` → `confirmClaim`: op `confirmed` + one ledger `spend −n` (`coupon_op_id` unique) + a `coupons` row + `coupon_events`, all in one transaction.
     - Final reverts (`SoldOut`, inactive, expired …) or 3 network failures → `refundClaim`: op `refunded` + `remaining + 1`, with no ledger row.
@@ -346,6 +351,33 @@ There is no human review queue; every decision is automatic (design §4).
 - **Current result (dev DB, 2026-10-14):** 1,807 attractions visible (206 must-include, 2,423 `not_curated`) plus all festivals. Per 시·도 numbers come from `npm run places:curate -- --dry-run`.
 - **Tests:** `test/curation.test.ts` (quotas, order and C use, genre mixing, 시·군·구 cap and relaxation, must-include override, hidden places out of the map/counts/mastery, stamps kept, upsert keeps `not_curated`).
 
+## v3 so far (step 6: StampAnchor, daily stamp Merkle root)
+
+- **Contract** `contracts/contracts/StampAnchor.sol`: AccessControl only (no Pausable). Constructor `(admin, anchorer)`: `DEFAULT_ADMIN_ROLE` = ADMIN, `ANCHOR_ROLE` = the existing MINTER wallet (no new key).
+  - `anchor(uint32 dayId, bytes32 root, uint32 leafCount)`: dayId is the KST date `YYYYMMDD`. Custom errors `AlreadyAnchored(dayId)`, `EmptyRoot`, `EmptyDay` (leafCount 0), `InvalidDayId`, `InvalidAddress`. Event `Anchored(dayId, root, leafCount, timestamp)`. `roots(dayId)` returns `(root, leafCount, anchoredAt)`.
+  - `verify(dayId, leaf, proof)` view: OZ `MerkleProof.verifyCalldata`, false for days not anchored.
+  - Tests `test/StampAnchor.ts` (9, including the Ignition module and proofs made by JS `StandardMerkleTree`). Gas (local, production profile): deploy 614,500; `anchor` about 71,900 regardless of leaf count; `verify` view about 25k + 1.2k per proof element.
+  - Deploy: `ignition/modules/StampAnchor.ts`, `scripts/deploy-anchor.ts` (deployment ID `base-sepolia-anchor-v1`), `scripts/lib/anchorDeployment.ts` → `shared/StampAnchor.json` + `StampAnchor.abi.json`.
+- **Leaf** (`backend/src/services/stampLeaf.ts` is the single definition; the contract test uses the same rule): `StandardMerkleTree` (`@openzeppelin/merkle-tree` 1.0.8) with types `["uint256 stampId", "uint256 placeId", "address wallet", "uint64 stampedAt", "bytes32 photoCidHash"]`.
+  - `wallet` is the user's server wallet (lowercase, zero address if none), `stampedAt` is `stamps.created_at` in seconds, `photoCidHash` = `keccak256(utf8(IPFS CID))` (anyone can recompute it from the IPFS photo), zero if no photo.
+  - Only values that never change: no verify status, footprint, memo, or share flag; no nickname, name, or coordinates.
+  - Input is sorted by stampId and the library sorts leaves by hash, so the same day always gives the same root. A day is `stamps.kst_date`.
+- **Anchoring** (`services/anchor.ts`, `services/anchorChain.ts`):
+  - `anchors` table: `date`, `day_id`, `merkle_root`, `leaf_count`, `tree` (the `StandardMerkleTree.dump()`), `status` (`pending | submitted | confirmed | failed`), `tx_hash`, `attempts`, `last_error`, `submitted_at`, `confirmed_at`.
+  - `startMinterQueue` (`services/minterQueue.ts`) runs `processCouponQueue` and then `processAnchorQueue` in one lock, so the shared MINTER key never sends two transactions at once.
+  - Each pass creates `pending` rows for every day with stamps and no row, up to `latestDueDay` (yesterday once KST 00:00 + `ANCHOR_DELAY_MS`, default 10 minutes, has passed), oldest first. Days without stamps are skipped. That also catches up missed days after downtime.
+  - `pending` → simulate and send → `submitted` + txHash → receipt → `confirmed`.
+  - `AlreadyAnchored`: read `roots(dayId)`; the same root → `confirmed`, a different root → `failed` (`root_mismatch: …`) for the operator.
+  - Other reverts → `failed` right away; network errors → `failed` after `ANCHOR_MAX_ATTEMPTS` (3).
+  - A `submitted` row with no receipt after 5 minutes (or reverted) checks `roots`: anchored → `confirmed`, otherwise back to `pending` and resent. All transitions are conditional on the previous status, and the queue runs once at startup (reconcile).
+  - `index.ts` turns anchoring on only with `shared/StampAnchor.json` + `BASE_SEPOLIA_RPC_URL` + `MINTER_PRIVATE_KEY`; with the RPC alone, verification still works (read-only chain).
+- **API** (`routes/anchors.ts`):
+  - `GET /me/stamps/:id/proof` (own stamps only, otherwise 404): status `not_yet | pending | submitted | confirmed | failed | not_included`, date/dayId, root, Basescan link, leaf fields, leaf hash, and proof. `not_included` is a stamp made after its day was anchored early (dev only).
+  - `POST /me/stamps/:id/verify` (JSON, rate-limited per user by `ANCHOR_VERIFY_RATE_LIMIT_*`): calls the contract `verify` and returns `{verified, onchainRoot}`. Errors: 409 `NOT_ANCHORED`, 503 `ANCHOR_UNAVAILABLE`, 502 `CHAIN_UNAVAILABLE`.
+  - `GET /admin/anchors?cursor=<dayId>` (admin): newest day first.
+- **Frontend:** the passport place sheet shows a "블록체인 증명" section per stamp (`components/passport/StampProof.tsx`, loaded on open): the waiting message, or the date, root, "고정 기록 보기" (Basescan), and "검증하기" → "온체인 검증 통과 ✓", plus "자세히 보기" with leaf values, leaf hash, proof, and root. `/admin/anchors` lists days with status, stamp count, root, and transaction link; the account menu has "도장 고정 기록" for admins.
+- **Tests:** `backend/test/anchor.test.ts` (fake chain): same data → same root, order-independent root, leaf hash equals the contract encoding, JS proofs reduce to the root by the contract rule, leaves unchanged when verify status/footprint/memo/share change, no nickname/coordinates in leaves, 00:10 cutoff, empty days skipped, idempotency, catch-up order, `AlreadyAnchored` same/different root, network retries, reconcile of a lost submission, proof/verify API permissions, `not_included`, and the admin list.
+
 ## What is left of v2
 
 - **Data:** `backend/data/locations.json`, `regions.json`, and `partners.json` are still served by `GET /locations`, `/v2/regions`, and `/partners`, but the frontend no longer calls them. `locations.json` is still used by `npm run link:legacy` (`places.legacy_location_id`), which is to be removed in step 7.
@@ -353,5 +385,5 @@ There is no human review queue; every decision is automatic (design §4).
   - Backend: `/verify-visit`, `/upload`, `/benefits/*`, `services/signer.ts`, `chain.ts`, `benefits.ts`, and the shared/TravelLog.json read in `config.ts`.
   - Frontend: wagmi, viem, the contract config, MetaMask buttons, `useMyVisits`, `visitLogs`, `useLocations`, and `useLegacyRegions`.
 - **Map mechanics kept from v2:** `MarkerClusterer` (SDK loaded with `libraries=clusterer`, `minLevel` = `LABEL_MAX_LEVEL + 1`), label overlays de-overlapped per `idle` (`utils/mapLabels.ts`, `LABEL_MAX_LEVEL` 7), fits (`utils/mapFit.ts`), and the three-snap `SpotSheet`. Demo location only with `NEXT_PUBLIC_DEMO_MODE=true` (`config/demo.ts`; the saved coordinates now carry `placeId`).
-- **Shared metadata:** `shared/TravelLog.json` is now read only by contracts scripts. Use the same single-source pattern (address, deploy block, chain id, ABI in `shared/`) for `LogTripCoupon` / `StampAnchor`.
+- **Shared metadata:** `shared/TravelLog.json` is now read only by contracts scripts. Use the same single-source pattern (address, deploy block, chain id, ABI in `shared/`) for `LogTripCoupon` / `StampAnchor` (both done: `shared/LogTripCoupon.json`, `shared/StampAnchor.json` after deploy).
 - **Env loading:** the backend reads `backend/.env`, then the repo-root `.env`. Tests bypass env with `createApp(customConfig)`.

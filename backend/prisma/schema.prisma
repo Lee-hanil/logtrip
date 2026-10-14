@@ -473,14 +473,32 @@ model RedeemToken {
   @@map("redeem_tokens")
 }
 
-model Anchor {
-  id         Int      @id @default(autoincrement())
-  date       DateTime @unique @db.Date
-  merkleRoot String   @map("merkle_root")
-  leafCount  Int      @map("leaf_count")
-  txHash     String?  @map("tx_hash")
-  createdAt  DateTime @default(now()) @map("created_at")
+enum AnchorStatus {
+  pending
+  submitted
+  confirmed
+  failed
+}
 
+// 하루치 도장 머클 루트 고정 (StampAnchor). 날짜는 stamps.kst_date 기준, dayId = YYYYMMDD
+model Anchor {
+  id          Int          @id @default(autoincrement())
+  date        DateTime     @unique @db.Date
+  dayId       Int          @unique @map("day_id")
+  merkleRoot  String       @map("merkle_root")
+  leafCount   Int          @map("leaf_count")
+  // StandardMerkleTree.dump() (잎 값 전부와 트리). 증명은 여기서 만듦
+  tree        Json
+  status      AnchorStatus @default(pending)
+  txHash      String?      @map("tx_hash")
+  attempts    Int          @default(0)
+  lastError   String?      @map("last_error")
+  submittedAt DateTime?    @map("submitted_at")
+  confirmedAt DateTime?    @map("confirmed_at")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  @@index([status])
   @@map("anchors")
 }
 

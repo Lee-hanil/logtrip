@@ -26,15 +26,22 @@ export interface CouponDeployment {
   abi: unknown[];
 }
 
-function readCouponDeployment(): CouponDeployment | null {
+function readSharedDeployment(file: string): CouponDeployment | null {
   try {
-    const shared = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../shared/LogTripCoupon.json"), "utf-8"));
+    const shared = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../shared", file), "utf-8"));
     if (typeof shared.address !== "string" || typeof shared.chainId !== "number" || !Array.isArray(shared.abi)) return null;
     return { address: shared.address, chainId: shared.chainId, deployBlock: Number(shared.deployBlock ?? 0), abi: shared.abi };
   } catch {
     return null;
   }
 }
+
+function readCouponDeployment(): CouponDeployment | null {
+  return readSharedDeployment("LogTripCoupon.json");
+}
+
+// shared/StampAnchor.json: 도장 루트 고정 컨트랙트 (contracts의 npm run export:anchor가 생성). 형식은 쿠폰과 같음
+export type AnchorDeployment = CouponDeployment;
 
 // 양의 정수 환경변수만 쓰고, 비었거나 잘못된 값이면 기본값
 function positiveIntEnv(name: string, fallback: number): number {
@@ -97,6 +104,17 @@ export const config = {
   photoRecheckMax: positiveIntEnv("PHOTO_RECHECK_MAX", 5),
   // 쿠폰 (설계 5장). 컨트랙트는 shared/LogTripCoupon.json, 트랜잭션은 MINTER 키가 보냄. 키는 절대 출력하지 않음
   couponDeployment: readCouponDeployment(),
+  // 도장 머클 루트 고정 (설계 8장). 트랜잭션은 같은 MINTER 지갑(ANCHOR_ROLE)이 MINTER 큐 안에서 보냄
+  anchorDeployment: readSharedDeployment("StampAnchor.json") as AnchorDeployment | null,
+  anchor: {
+    // 전날 도장을 KST 00:00 + 이 시간 뒤에 고정 (자정 직전 체크인이 늦게 저장돼도 들어가게)
+    delayMs: positiveIntEnv("ANCHOR_DELAY_MS", 10 * 60 * 1000),
+    // 네트워크 오류로 이만큼 실패하면 failed (운영자 확인)
+    maxAttempts: positiveIntEnv("ANCHOR_MAX_ATTEMPTS", 3),
+    // 검증하기 (컨트랙트 view 호출) 사용자별 제한
+    verifyRateLimitWindowMs: positiveIntEnv("ANCHOR_VERIFY_RATE_LIMIT_WINDOW_MS", 60 * 1000),
+    verifyRateLimitMax: positiveIntEnv("ANCHOR_VERIFY_RATE_LIMIT_MAX", 10),
+  },
   baseSepoliaRpcUrl: process.env.BASE_SEPOLIA_RPC_URL || "",
   minterPrivateKey: process.env.MINTER_PRIVATE_KEY || "",
   // 등급별 필요 발자국 (SPECIAL은 캠페인별)

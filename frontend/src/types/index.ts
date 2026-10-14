@@ -411,3 +411,49 @@ declare global {
     kakao: any;
   }
 }
+
+// 도장 블록체인 증명 (GET /me/stamps/:id/proof). 하루 한 번 전날 도장들의 머클 루트를 StampAnchor에 고정
+export type StampProofStatus = "not_yet" | "pending" | "submitted" | "confirmed" | "failed" | "not_included";
+
+export interface StampProof {
+  stampId: number;
+  // 도장 날짜 (KST, YYYY-MM-DD)와 dayId (YYYYMMDD)
+  date: string;
+  dayId: number;
+  status: StampProofStatus;
+  root: string | null;
+  leafCount: number | null;
+  txHash: string | null;
+  txUrl: string | null;
+  anchoredAt: string | null;
+  // 트리에 들어 있을 때: 잎 값(10진수 문자열·주소·해시), 잎 해시, 증명 배열
+  leaf: {
+    fields: { stampId: string; placeId: string; wallet: string; stampedAt: string; photoCidHash: string };
+    types: string[];
+    hash: string;
+  } | null;
+  proof: string[] | null;
+}
+
+export interface StampVerifyResult {
+  verified: boolean;
+  dayId: number;
+  onchainRoot: string | null;
+  root: string | null;
+}
+
+// 운영자 고정 기록 (GET /admin/anchors)
+export interface AnchorItem {
+  id: number;
+  date: string;
+  dayId: number;
+  status: "pending" | "submitted" | "confirmed" | "failed";
+  leafCount: number;
+  root: string;
+  txHash: string | null;
+  txUrl: string | null;
+  attempts: number;
+  lastError: string | null;
+  submittedAt: string | null;
+  confirmedAt: string | null;
+}

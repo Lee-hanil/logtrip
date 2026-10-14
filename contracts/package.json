@@ -12,11 +12,15 @@
     "fund:base-sepolia": "hardhat run scripts/fund-base-sepolia.ts --network sepolia",
     "gas:coupon": "hardhat run --build-profile production scripts/measure-coupon-gas.ts",
     "deploy:coupon": "hardhat run --build-profile production scripts/deploy-coupon.ts --network baseSepolia",
-    "export:coupon": "hardhat run scripts/export-coupon.ts"
+    "export:coupon": "hardhat run scripts/export-coupon.ts",
+    "gas:anchor": "hardhat run --build-profile production scripts/measure-anchor-gas.ts",
+    "deploy:anchor": "hardhat run --build-profile production scripts/deploy-anchor.ts --network baseSepolia",
+    "export:anchor": "hardhat run scripts/export-anchor.ts"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-ignition": "^3.1.8",
     "@nomicfoundation/hardhat-toolbox-viem": "^5.0.7",
+    "@openzeppelin/merkle-tree": "^1.0.8",
     "@types/node": "^22.20.4",
     "forge-std": "github:foundry-rs/forge-std#v1.16.2",
     "hardhat": "^3.18.0",

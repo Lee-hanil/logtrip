@@ -8,6 +8,7 @@ import { BottomSheet } from "@/components/BottomSheet";
 import { MasterBadge, NationwideBadge } from "@/components/MasterBadge";
 import { RegionTag } from "@/components/RegionTag";
 import { StampSticker } from "@/components/StampSticker";
+import { StampProof } from "@/components/passport/StampProof";
 import { PageContainer } from "@/components/shell/PageContainer";
 import { useFootprintHistory, useMyPlaceStamps, usePassport, useToggleShare } from "@/hooks/usePassport";
 import { useSession } from "@/hooks/useSession";
@@ -141,6 +142,7 @@ function PlaceHistory({ place }: { place: PassportPlace }) {
               <div className="flex justify-end">
                 <ShareSwitch stamp={stamp} />
               </div>
+              <StampProof stampId={stamp.id} />
             </li>
           );
         })}
