@@ -23,9 +23,9 @@ describe("장르 매핑 (data/genres.json)", () => {
   const rules = loadGenreRules();
   const at = (lclsSystm3: string | null, tourapiId = "1", type = "attraction") => genreOf({ type, tourapiId, lclsSystm3 }, rules);
 
-  it("설정 파일: 접두어 규칙 11개, 예외 5곳, 기본값 체험·테마", () => {
+  it("설정 파일: 접두어 규칙 11개, 예외 21곳, 기본값 체험·테마", () => {
     assert.equal(rules.rules.length, 11);
-    assert.equal(rules.places.size, 5);
+    assert.equal(rules.places.size, 21);
     assert.equal(rules.fallback, "experience");
   });
 

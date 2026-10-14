@@ -83,6 +83,7 @@ npm run sync:tourapi -- --dry-run   # estimate counts + API calls first (about 4
 npm run sync:tourapi   # TourAPI → places. --region 11, --kind attraction|culture|festival, --max-calls 900 (split across days), --refresh, --page-size, --delay, --no-link
 npm run link:legacy    # re-link v2 locations.json to places (no TourAPI calls)
 npm run places:featured   # re-apply the featured-place rule from stored categories after editing data/featured-*.json (no TourAPI calls)
+npm run places:curate -- --dry-run   # preview curation per 시·도 (no DB writes); drop --dry-run to apply; --fill S,A,B,C previews other grades
 npm run places:genres     # recompute map genres from stored categories after editing data/genres.json (no TourAPI calls)
 npm run sync:sigungu      # 시·군·구 names via ldongCode2 (1 call); --no-fetch only recomputes the city grouping
 npm run photo:score -- --photo ./a.jpg --place 123   # print CLIP similarity + screen score (downloads the model once; for tuning thresholds)
@@ -108,10 +109,11 @@ npx next build --no-lint   # plain `npm run build` also runs ESLint, which we do
   - Hiding: places are never deleted. An existing place that now fails the image rule gets `hidden=true`, `hidden_reason='no_image'` (`hidePlacesWithoutImage` runs at the start of every sync). It is unhidden when it qualifies again.
   - Featured places ("대표 명소", config files, not code):
     - `data/featured-categories.json` is a whitelist of 33 `lclsSystm3` codes (option B: palaces, fortresses, museums, landmarks, theme parks, national/provincial parks, beaches, islands, waterfalls, caves, and so on).
-    - `data/featured-places.json` holds 117 must-include contentIds (famous temples, cathedrals, Han River parks, villages, mountains, and so on). Must-include places win over both the category rule and the image rule.
+    - `data/featured-places.json` holds 206 must-include contentIds (famous temples, cathedrals, Han River parks, villages, mountains, World Heritage sites, and nationally famous places outside the whitelist such as 도담삼봉, 광한루원, 남산서울타워). Must-include places win over the category rule, the image rule, and curation (below); one contentId per place. A must-include place without a representative image is checked with the existing `no_reference` photo rule.
     - Other attractions and culture facilities are stored but hidden with `hidden_reason='not_featured'`. Places with an unknown category are never hidden. Festivals are always included.
     - `services/featured.ts`: `notFeaturedReason` is applied on every upsert, and `applyFeaturedRule` runs at the end of a full sync and from `npm run places:featured`.
     - `places.lcls_systm1..3` hold TourAPI's category codes. `cat1..3` come back empty from KorService2.
+  - Curation (`not_curated`) trims the visible attractions further; see "curation" below.
   - Hidden places are left out of `/places`, `/regions` counts, and the mastery target. Check-in returns 403 `PLACE_HIDDEN`. Detail, feed, and passport still show them.
   - Runs are per (target, 시·도). `sync_runs` stores `content_type_id`, the skip counts by reason, and the hidden count. A unit finished in the last 7 days is skipped unless `--refresh` is passed. `--max-calls` stops cleanly and the next run resumes.
   - The daily limit is 1,000 calls (development account, data.go.kr page). A full nationwide run needs about 67 calls at page size 500.
@@ -330,6 +332,19 @@ There is no human review queue; every decision is automatic (design §4).
   - Pins (`utils/stampMarker.ts`) are filled with the genre color: a white dashed ring when not visited, a check when visited, and a sparkle on festivals.
   - Markers always go through `MarkerClusterer`. Labels show only at `LABEL_MAX_LEVEL` (7) or closer, de-overlapped with `pickVisibleLabels`; farther out only the selected pin's label shows. Tapping a pin opens its detail in the sheet.
   - The expanded sheet lists the current filter and view: thumbnail, name, `GenreTag`, and "시·도 시·군·구". Tapping a row moves the map there and opens the detail.
+
+## v3 so far (curation: about 1,800 representative places)
+
+- **Goal:** fewer, better map places. `data/curation.json`: `target` 2000 is a cap, not a quota (never filled with C); `minPerRegion` 30 (all places if a 시·도 has fewer); `maxSigunguShare` 0.25; `fillGrades` `["S","A","B"]`; `defaultGrade` `C` for places missing from the grade file (new syncs). Festivals are never curated.
+- **Grades** (`data/place-grades.json`, one entry per visible attraction plus must-include places: `{contentId, name, region, grade, reason}`): S nationally famous / A that 시·도's best / B worth a trip / C neighborhood level. Grades are knowledge-based judgments with short reasons; unknown places were graded conservatively. Edit `grade` and re-run `npm run places:curate`.
+- **Selection** (`services/curation.ts`, pure `allocateQuotas` + `planCuration`, then `applyCuration`):
+  - Candidates: attractions that are visible or `not_curated`, plus every must-include place regardless of its hide reason. Places hidden as `not_featured`/`no_image` (non must-include) are not candidates.
+  - Quotas: each 시·도 first gets min(30, candidates) (or its must-include count if larger); the rest is split by candidate count, capped by what the 시·도 can fill with must-include + fillGrades places, with overflow passed to 시·도 that still have room.
+  - Per 시·도: must-include → S → A → B; within a grade, genres take turns (fewest picked first), then places with a photo, then id. One 시·군·구 (city level) may hold at most 25% of the quota; if that blocks the quota (제주 has 2 cities, 세종 1), the cap is relaxed and the count is reported. C is used only to reach the 30 minimum (대전, 세종).
+  - Apply: dropped candidates get `hidden=true, hidden_reason='not_curated'` (never deleted; stamps stay); selected places that were `not_curated`, or must-include places hidden as `not_featured`/`no_image`, become visible.
+  - Upserts keep `not_curated` (`placeSync.upsertPlaces`), and a complete `sync:tourapi` run re-applies curation after the featured and genre rules, so new places are decided there.
+- **Current result (dev DB, 2026-10-14):** 1,807 attractions visible (206 must-include, 2,423 `not_curated`) plus all festivals. Per 시·도 numbers come from `npm run places:curate -- --dry-run`.
+- **Tests:** `test/curation.test.ts` (quotas, order and C use, genre mixing, 시·군·구 cap and relaxation, must-include override, hidden places out of the map/counts/mastery, stamps kept, upsert keeps `not_curated`).
 
 ## What is left of v2
 

@@ -356,13 +356,14 @@ describe("대표 명소 기준 (분류 화이트리스트 + 필수 명소)", () 
     await resetPlaces();
   });
 
-  it("설정 파일: 분류 33개, 필수 명소 117곳 (불국사 포함)", () => {
+  it("설정 파일: 분류 33개, 필수 명소 206곳 (불국사·도담삼봉 포함)", () => {
     const rules = loadFeaturedRules();
     assert.equal(rules.categories.size, 33);
-    assert.equal(rules.places.size, 117);
+    assert.equal(rules.places.size, 206);
     assert.ok(rules.categories.has("HS010100"));
     assert.ok(!rules.categories.has("HS030100")); // 종교성지>불교는 화이트리스트 밖
     assert.ok(rules.places.has("126166")); // 경주 불국사
+    assert.ok(rules.places.has("125913")); // 도담삼봉 (화이트리스트 밖)
   });
 
   it("판정: 화이트리스트 안은 보임, 밖은 not_featured, 필수 명소는 분류 상관없이 보임, 축제·분류 모름은 숨기지 않음", () => {

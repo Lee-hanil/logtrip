@@ -119,6 +119,7 @@ export function mapTourApiItem(
 
 /**
  * 저장하면서 대표 명소 기준도 적용: 기준 밖 관광지·문화시설은 숨긴 채로 넣음(not_featured), 기준 안이면 보이게.
+ * 선별(not_curated)로 숨긴 곳은 기준 안이어도 숨김을 유지 (선별은 수집 끝에 applyCuration이 다시 정함).
  * 장르(data/genres.json)도 같이 계산. 반경, 지역 마스터 기준, v2 연결은 수집이 덮어쓰지 않음.
  */
 export async function upsertPlaces(
@@ -129,9 +130,17 @@ export async function upsertPlaces(
   genres: GenreRules = loadGenreRules()
 ) {
   if (rows.length === 0) return;
+  const curatedOut = new Set(
+    (
+      await db.place.findMany({
+        where: { tourapiId: { in: rows.map((r) => r.tourapiId) }, hiddenReason: "not_curated" },
+        select: { tourapiId: true },
+      })
+    ).map((p) => p.tourapiId)
+  );
   await db.$transaction(
     rows.map((row) => {
-      const hiddenReason = notFeaturedReason(row, rules);
+      const hiddenReason = notFeaturedReason(row, rules) ?? (curatedOut.has(row.tourapiId) ? "not_curated" : null);
       const derived = { hidden: hiddenReason !== null, hiddenReason, genre: genreOf(row, genres) };
       return db.place.upsert({
         where: { tourapiId: row.tourapiId },

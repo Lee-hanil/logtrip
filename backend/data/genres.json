@@ -19,6 +19,22 @@
     { "contentId": "2470006", "genre": "landmark", "name": "동대문디자인플라자(DDP)" },
     { "contentId": "264353", "genre": "landmark", "name": "인사동" },
     { "contentId": "987720", "genre": "landmark", "name": "신사동 가로수길" },
-    { "contentId": "775394", "genre": "landmark", "name": "광화문광장" }
+    { "contentId": "775394", "genre": "landmark", "name": "광화문광장" },
+    { "contentId": "126535", "genre": "landmark", "name": "남산서울타워" },
+    { "contentId": "128578", "genre": "experience", "name": "섬진강기차마을" },
+    { "contentId": "264311", "genre": "landmark", "name": "명동" },
+    { "contentId": "1625166", "genre": "landmark", "name": "주문진항" },
+    { "contentId": "2610501", "genre": "landmark", "name": "구룡포항" },
+    { "contentId": "988459", "genre": "landmark", "name": "강구항 대게거리" },
+    { "contentId": "1277679", "genre": "landmark", "name": "부산타워" },
+    { "contentId": "1018702", "genre": "landmark", "name": "국제시장 먹자골목" },
+    { "contentId": "604009", "genre": "experience", "name": "쁘띠프랑스" },
+    { "contentId": "2660803", "genre": "experience", "name": "청도 와인터널" },
+    { "contentId": "2815810", "genre": "experience", "name": "거제케이블카" },
+    { "contentId": "126004", "genre": "heritage", "name": "청풍문화유산단지" },
+    { "contentId": "1103949", "genre": "heritage", "name": "백제문화단지" },
+    { "contentId": "126669", "genre": "nature", "name": "광양 매화마을" },
+    { "contentId": "2714659", "genre": "nature", "name": "보롬왓" },
+    { "contentId": "2638512", "genre": "exhibition", "name": "통영국제음악당" }
   ]
 }

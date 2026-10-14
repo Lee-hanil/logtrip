@@ -17,6 +17,7 @@
     "photo:score": "tsx scripts/photo-score.ts",
     "places:featured": "tsx scripts/apply-featured.ts",
     "places:genres": "tsx scripts/apply-genres.ts",
+    "places:curate": "tsx scripts/apply-curation.ts",
     "sync:sigungu": "tsx scripts/sync-sigungu.ts",
     "dev:grant-footprints": "tsx scripts/dev-grant-footprints.ts"
   },

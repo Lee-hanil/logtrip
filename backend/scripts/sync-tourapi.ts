@@ -10,6 +10,7 @@
 // 기준: 관광지·문화시설은 대표 이미지가 있어야 저장(없으면 제외, 이미 있던 장소는 숨김). 축제는 이미지 없어도 저장.
 // 대표 명소 기준(data/featured-categories.json, data/featured-places.json) 밖이면 숨긴 채로 저장(not_featured).
 // 필수 명소는 분류·이미지와 상관없이 보임. 좌표 없는 항목은 제외. 같은 contentid는 갱신(upsert). 도장이 걸린 장소는 지우지 않음.
+// 다 받으면 대표 명소 선별(data/curation.json, place-grades.json)을 다시 적용 (선별에서 빠진 곳은 not_curated로 숨김).
 // 장르(data/genres.json)는 저장할 때와 끝에 한 번 더 계산. 시·군·구 이름(ldongCode2)도 시작할 때 받음(1번).
 
 import { parseArgs } from "node:util";
@@ -18,6 +19,7 @@ import { config } from "../src/config.js";
 import { loadData } from "../src/data.js";
 import { createDb } from "../src/db.js";
 import { applyFeaturedRule, loadFeaturedRules } from "../src/services/featured.js";
+import { applyCuration, loadCurationConfig } from "../src/services/curation.js";
 import { applyGenreRule, loadGenreRules } from "../src/services/genres.js";
 import { linkLegacyLocations } from "../src/services/legacyLink.js";
 import {
@@ -232,6 +234,9 @@ async function run() {
       console.log(`\n대표 명소 기준: 숨김 ${applied.hidden}, 다시 보임 ${applied.shown}, 분류 모름 ${applied.unknownCategory}`);
       const genreResult = await applyGenreRule(db, genres);
       console.log(`장르: 바뀐 곳 ${genreResult.changed}, 기본값(${genres.fallback}) ${genreResult.fallback}`);
+      // 대표 명소 선별 (data/curation.json, place-grades.json). 새로 들어온 곳도 여기서 정해짐
+      const curated = await applyCuration(db, loadCurationConfig(), featured);
+      console.log(`선별: ${curated.plan.selected.size}곳 보임, 숨김 ${curated.hidden}, 다시 보임 ${curated.shown}`);
     }
 
     const byRegion = await db.$queryRaw<{ region_code: string; content_type_id: number; visible: bigint; hidden: bigint }[]>`
