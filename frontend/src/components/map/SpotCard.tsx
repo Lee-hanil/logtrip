@@ -2,9 +2,9 @@
 
 import { Check } from "lucide-react";
 import { type PlaceItem } from "@/types";
-import { RegionTag } from "@/components/RegionTag";
 import { FestivalBadge } from "@/components/map/FestivalBadge";
-import { getRegionColor } from "@/theme/regions";
+import { GenreTag, placeArea } from "@/components/map/GenreTag";
+import { getGenreColor } from "@/theme/genres";
 
 // 350m, 1.2km, 34km
 export function formatDistance(meters: number): string {
@@ -45,7 +45,7 @@ export function SpotCard({
   isLoggedIn: boolean;
   onOpen: () => void;
 }) {
-  const color = getRegionColor(spot.loc.regionName);
+  const color = getGenreColor(spot.loc.genre);
   return (
     <button
       type="button"
@@ -58,9 +58,10 @@ export function SpotCard({
       }}
     >
       <div className="space-y-1.5">
-        <span className="flex items-center gap-1.5">
-          <RegionTag region={spot.loc.regionName} />
+        <span className="flex items-center gap-1.5 min-w-0">
+          <GenreTag genre={spot.loc.genre} />
           {spot.loc.festival && <FestivalBadge festival={spot.loc.festival} />}
+          <span className="text-[11px] text-muted truncate">{placeArea(spot.loc)}</span>
         </span>
         <p className="text-lg font-extrabold text-ink leading-snug line-clamp-2">{spot.loc.name}</p>
       </div>
@@ -74,7 +75,20 @@ export function SpotCard({
   );
 }
 
-/** 시트 펼침 단계의 세로 목록 한 줄 */
+// 목록 한 줄의 작은 대표 사진. 사진이 없으면 장르색 연한 칸
+function Thumb({ loc }: { loc: SpotView["loc"] }) {
+  const src = loc.thumbnailUrl ?? loc.imageUrl;
+  const color = getGenreColor(loc.genre);
+  if (!src) {
+    return <span className="shrink-0 w-12 h-12 rounded-xl border border-line" style={{ backgroundColor: color.tint }} aria-hidden="true" />;
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- TourAPI 썸네일, 목록이 길어 lazy만
+    <img src={src} alt="" loading="lazy" decoding="async" className="shrink-0 w-12 h-12 rounded-xl border border-line object-cover bg-bg" />
+  );
+}
+
+/** 시트 펼침 단계의 세로 목록 한 줄: 작은 사진, 이름, 장르, 지역 */
 export function SpotRow({
   spot,
   selected,
@@ -86,25 +100,25 @@ export function SpotRow({
   isLoggedIn: boolean;
   onOpen: () => void;
 }) {
-  const color = getRegionColor(spot.loc.regionName);
+  const color = getGenreColor(spot.loc.genre);
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="w-full text-left flex items-center gap-3 px-4 py-3.5 rounded-btn"
+      className="w-full text-left flex items-center gap-3 px-3 py-2.5 rounded-btn"
       style={{ backgroundColor: selected ? color.tint : undefined }}
     >
-      <span
-        className="shrink-0 w-3 h-3 rounded-full border-2 border-white"
-        style={{ backgroundColor: color.fill, boxShadow: `0 0 0 1px ${color.fill}` }}
-        aria-hidden="true"
-      />
-      <span className="flex-1 min-w-0 space-y-0.5">
+      <Thumb loc={spot.loc} />
+      <span className="flex-1 min-w-0 space-y-1">
         <span className="flex items-center gap-1.5 min-w-0">
           <span className="text-base font-extrabold text-ink truncate">{spot.loc.name}</span>
           {spot.loc.festival && <FestivalBadge festival={spot.loc.festival} />}
         </span>
-        <VisitState spot={spot} isLoggedIn={isLoggedIn} />
+        <span className="flex items-center gap-1.5 min-w-0">
+          <GenreTag genre={spot.loc.genre} />
+          <span className="text-xs text-muted truncate">{placeArea(spot.loc)}</span>
+          <VisitState spot={spot} isLoggedIn={isLoggedIn} />
+        </span>
       </span>
       {spot.distance !== null && (
         <span className="shrink-0 text-xs text-muted tabular-nums">{formatDistance(spot.distance)}</span>

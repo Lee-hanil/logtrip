@@ -1,13 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type MapBbox, type PlaceItem, type Region } from "@/types";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Genre, type MapBbox, type MapFilters, type PlaceCounts, type PlaceItem, type Region } from "@/types";
 import { LocationsStatus } from "@/components/LocationsStatus";
-import { RegionChips } from "@/components/map/RegionChips";
+import { FilterChips } from "@/components/map/FilterChips";
 import { MapControls } from "@/components/map/MapControls";
 import { SpotSheet, getSheetHeights, type SheetSnap } from "@/components/map/SpotSheet";
 import { type SpotView } from "@/components/map/SpotCard";
 import { DEMO_MODE, MOCK_COORDS_KEY } from "@/config/demo";
+import { useMapFilters } from "@/hooks/useMapFilters";
+import { usePlaceCounts } from "@/hooks/usePlaceCounts";
 import { usePlaces } from "@/hooks/usePlaces";
 import { usePassport } from "@/hooks/usePassport";
 import { useSession } from "@/hooks/useSession";
@@ -17,6 +19,7 @@ import { LABEL_MAX_LEVEL, labelPriority, pickVisibleLabels } from "@/utils/mapLa
 import { SPOT_FOCUS_LEVEL, centerOnPoint, fitItems, getVisibleRect } from "@/utils/mapFit";
 import { REGION_PIN_SCALE } from "@/utils/pinGeometry";
 import { CLUSTER_CALCULATOR, CLUSTER_STYLES, getPinMarker } from "@/utils/stampMarker";
+import { GENRE_LABEL } from "@/theme/genres";
 
 type Coords = { lat: number; lng: number };
 type Bounds = { minLat: number; maxLat: number; minLng: number; maxLng: number };
@@ -85,6 +88,14 @@ const LABEL_BASE_CLASS =
 const LABEL_CLASS = `${LABEL_BASE_CLASS} bg-white border-line text-ink font-semibold`;
 const LABEL_SELECTED_CLASS = `${LABEL_BASE_CLASS} bg-ink border-ink text-white font-extrabold`;
 
+// 장소가 지금 필터에 맞는지 (필터를 바꿨을 때 선택을 유지할지 정함)
+function matchesFilters(loc: PlaceItem, { genres, region, sigungu }: MapFilters): boolean {
+  if (genres.length > 0 && (!loc.genre || !genres.includes(loc.genre))) return false;
+  if (region && loc.regionCode !== region) return false;
+  if (sigungu && loc.sigunguCode !== sigungu) return false;
+  return true;
+}
+
 interface MarkerEntry {
   marker: any;
   loc: PlaceItem;
@@ -94,7 +105,16 @@ interface MarkerEntry {
   position: any; // kakao.maps.LatLng
 }
 
+// useSearchParams(필터를 URL에 둠)는 Suspense 안에서만 정적 빌드가 됨
 export default function HomePage() {
+  return (
+    <Suspense fallback={null}>
+      <MapPage />
+    </Suspense>
+  );
+}
+
+function MapPage() {
   // 지도와 장소는 로그인 없이 보이고, 로그인했으면 도장 버튼과 내 도장 표시
   const { status: sessionStatus } = useSession();
   const isLoggedIn = sessionStatus === "user";
@@ -107,9 +127,17 @@ export default function HomePage() {
     retry: retryRegions,
   } = useRegions();
 
-  // 시·도 코드, null: 전체
-  const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
-  const [festivalOnly, setFestivalOnly] = useState(false);
+  // 장르(여러 개)·시·도·시·군·구 필터. URL 쿼리에 있어 새로고침해도 유지
+  const { filters, setFilters } = useMapFilters();
+  const selectedRegion = filters.region;
+  const { counts, isCurrent: countsCurrent } = usePlaceCounts(filters);
+  // 시·군·구 칩은 지금 고른 시·도의 집계만 씀 (시·도를 바꾼 직후 이전 시·도의 칩이 보이지 않게,
+  // 장르만 바꿀 때는 새 숫자가 올 때까지 이전 칩을 유지)
+  const sigunguCacheRef = useRef<{ region: string; list: NonNullable<PlaceCounts["sigungus"]> } | null>(null);
+  if (countsCurrent && filters.region && counts?.sigungus) {
+    sigunguCacheRef.current = { region: filters.region, list: counts.sigungus };
+  }
+  const sigungus = filters.region && sigunguCacheRef.current?.region === filters.region ? sigunguCacheRef.current.list : null;
   // 장소를 불러올 범위: 사용자가 지도를 옮기면 그 화면 범위 (카카오 지도가 없으면 대한민국/지역 범위)
   const [queryBbox, setQueryBbox] = useState<MapBbox>(toBbox(KOREA_BOUNDS));
 
@@ -120,7 +148,7 @@ export default function HomePage() {
     isError: placesError,
     isRetrying: retryingPlaces,
     retry: retryPlaces,
-  } = usePlaces(queryBbox, { type: festivalOnly ? "festival" : undefined, region: selectedRegion ?? undefined });
+  } = usePlaces(queryBbox, filters);
 
   // 지금까지 받은 장소 (범위를 옮겨 목록에서 빠져도 선택·상세는 유지)
   const knownPlacesRef = useRef<Map<number, PlaceItem>>(new Map());
@@ -128,6 +156,7 @@ export default function HomePage() {
   const getLocation = useCallback((id: number) => knownPlacesRef.current.get(id), []);
 
   const selectedRegionInfo = regions.find((r) => r.code === selectedRegion) ?? null;
+  const selectedSigunguInfo = sigungus?.find((s) => s.code === filters.sigungu) ?? null;
 
   // 선택 없이 시작하고, 시트는 접힌 상태로 열림
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -169,10 +198,7 @@ export default function HomePage() {
     const key = `${loc.id}:${visited}:${selected}:${scale}`;
     let image = markerImagesRef.current.get(key);
     if (!image) {
-      const pin = getPinMarker(
-        { id: loc.id, region: loc.regionName, festival: loc.type === "festival" },
-        { visited, selected, scale }
-      );
+      const pin = getPinMarker({ id: loc.id, genre: loc.genre }, { visited, selected, scale });
       image = new kakao.maps.MarkerImage(pin.url, new kakao.maps.Size(pin.width, pin.height), {
         offset: new kakao.maps.Point(pin.anchorX, pin.anchorY),
       });
@@ -190,19 +216,19 @@ export default function HomePage() {
   }, [passport]);
 
   // 대체 지도에서 보고 있는 범위
-  const fallbackBounds: Bounds = selectedRegionInfo?.bounds ? fromBbox(selectedRegionInfo.bounds) : KOREA_BOUNDS;
+  const fallbackBbox = selectedSigunguInfo?.bounds ?? selectedRegionInfo?.bounds ?? null;
+  const fallbackBounds: Bounds = fallbackBbox ? fromBbox(fallbackBbox) : KOREA_BOUNDS;
 
-  // 시트 카드: 지금 받은 장소(지역을 고르면 그 지역만). 내 위치가 있으면 가까운 순
+  // 시트 카드·목록: 지금 필터와 화면 범위의 장소 (서버가 필터를 걸어 줌). 내 위치가 있으면 가까운 순
   const sheetSpots: SpotView[] = useMemo(() => {
-    const listed = selectedRegion !== null ? places.filter((p) => p.regionCode === selectedRegion) : places;
-    const views = listed.map((loc) => ({
+    const views = places.map((loc) => ({
       loc,
       visited: Boolean(visitedMap.get(loc.id)),
       distance: myCoords ? calculateDistanceMeters(myCoords.lat, myCoords.lng, loc.lat, loc.lng) : null,
     }));
     if (myCoords) views.sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0));
     return views;
-  }, [selectedRegion, places, visitedMap, myCoords]);
+  }, [places, visitedMap, myCoords]);
 
   const detailSpot: SpotView | null = useMemo(() => {
     if (detailId === null) return null;
@@ -217,12 +243,16 @@ export default function HomePage() {
 
   const sheetSummary = (() => {
     if (loadingPlaces) return "장소를 불러오는 중이에요";
-    const kind = festivalOnly ? "축제" : "장소";
-    if (truncated) return `${kind}가 많아서 ${sheetSpots.length}곳만 보여요. 확대해 보세요`;
+    // 장르를 하나만 골랐으면 그 이름 (축제, 자연·공원 …)
+    const kind = filters.genres.length === 1 ? GENRE_LABEL[filters.genres[0]] : "장소";
+    const area = selectedSigunguInfo?.name ?? selectedRegionInfo?.shortName ?? null;
+    if (truncated) return `장소가 많아서 ${sheetSpots.length}곳만 보여요. 확대해 보세요`;
     if (sheetSpots.length === 0) {
-      return festivalOnly ? "이 근처엔 열리는 축제가 없어요" : "지도를 움직여 장소를 찾아보세요";
+      return filters.genres.length === 1 && filters.genres[0] === "festival"
+        ? "이 근처엔 열리는 축제가 없어요"
+        : "지도를 움직여 장소를 찾아보세요";
     }
-    if (selectedRegionInfo) return `${selectedRegionInfo.shortName} ${kind} ${sheetSpots.length}곳`;
+    if (area) return `${area} ${kind} ${sheetSpots.length}곳`;
     return `지금 보이는 ${kind} ${sheetSpots.length}곳`;
   })();
 
@@ -292,9 +322,8 @@ export default function HomePage() {
     return () => observer.disconnect();
   }, []);
 
-  // 라벨 겹침 처리: 지도에 올라간 핀의 라벨만, 화면 좌표 기준으로 겹치면 우선순위 낮은 쪽을 숨김.
-  // 전체일 때는 줌 레벨이 충분히 가까울 때만. 지역을 고르면 레벨과 상관없이 겹치지 않는 만큼 보임
-  // (장소가 수백 곳이라 모두 보이면 지도를 덮음)
+  // 라벨: 멀리서는(LABEL_MAX_LEVEL보다 먼 레벨) 선택한 핀의 라벨만. 가까이 오면 화면 좌표 기준으로
+  // 겹치면 우선순위 낮은 쪽을 숨기고 겹치지 않는 만큼 보임 (장소가 수백 곳이라 모두 보이면 지도를 덮음)
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
   const selectedRegionRef = useRef(selectedRegion);
@@ -302,18 +331,14 @@ export default function HomePage() {
   const updateLabels = useCallback(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
-    const region = selectedRegionRef.current;
     const entries = Array.from(markersRef.current.entries());
 
-    if (region === null && map.getLevel() > LABEL_MAX_LEVEL) {
-      entries.forEach(([, e]) => (e.labelEl.style.display = "none"));
+    if (map.getLevel() > LABEL_MAX_LEVEL) {
+      entries.forEach(([id, e]) => (e.labelEl.style.display = id === selectedIdRef.current ? "" : "none"));
       return;
     }
 
-    const shown = entries.filter(([, e]) => region === null || e.loc.regionCode === region);
-    entries.forEach(([, e]) => {
-      if (region !== null && e.loc.regionCode !== region) e.labelEl.style.display = "none";
-    });
+    const shown = entries;
 
     // 잠깐 모두 보이게 해서 실제 너비를 잰 뒤(같은 프레임 안이라 깜빡이지 않음) 숨길 것을 고름
     shown.forEach(([, e]) => (e.labelEl.style.display = ""));
@@ -359,7 +384,7 @@ export default function HomePage() {
       });
       mapInstanceRef.current = map;
 
-      // libraries=clusterer로 SDK를 불러온 경우에만 클러스터러 사용.
+      // libraries=clusterer로 SDK를 불러온 경우에만 클러스터러 사용. 시·도·구를 골라도 줌을 많이 빼면 묶음.
       // 라벨이 보이는 레벨에서는 클러스터를 풀어 라벨과 핀이 항상 함께 보이게 함
       if (kakao.maps.MarkerClusterer) {
         clustererRef.current = new kakao.maps.MarkerClusterer({
@@ -443,49 +468,25 @@ export default function HomePage() {
       added.push(entry);
     });
 
-    // 지도에 올리기: 전체면 클러스터러에 더하고 빼기만, 지역을 고르면 그 지역 것만 낱개로
-    const region = selectedRegionRef.current;
+    // 지도에 올리기: 클러스터러에 더하고 빼기만 (필터는 서버가 걸어 받은 장소가 곧 보일 장소)
     const clusterer = clustererRef.current;
-    if (region === null && clusterer) {
+    if (clusterer) {
       if (removed.length > 0) clusterer.removeMarkers(removed);
       if (added.length > 0) clusterer.addMarkers(added.map((e) => e.marker));
     } else {
-      added.forEach((e) => {
-        if (region === null || e.loc.regionCode === region) e.marker.setMap(map);
-      });
+      added.forEach((e) => e.marker.setMap(map));
     }
     applyStyles();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kakaoReady, places, visitedMap]);
 
-  // 5. 어떤 마커를 지도에 올릴지: "전체"면 모두 클러스터러에, 지역을 고르면 그 지역만 클러스터 없이 낱개로.
-  // 다른 지역 마커는 숨김. 전환은 모션 없이 바로 바뀜
-  const applyMembership = () => {
-    const map = mapInstanceRef.current;
-    if (!map) return;
-    const region = selectedRegionRef.current;
-    const clusterer = clustererRef.current;
-    const entries = Array.from(markersRef.current.values());
-
-    clusterer?.clear();
-    entries.forEach(({ marker }) => marker.setMap(null));
-    if (region === null) {
-      if (clusterer) clusterer.addMarkers(entries.map(({ marker }) => marker));
-      else entries.forEach(({ marker }) => marker.setMap(map));
-    } else {
-      entries.forEach(({ marker, loc }) => {
-        if (loc.regionCode === region) marker.setMap(map);
-      });
-    }
-  };
-
-  // 6. 선택·지역 상태는 마커를 다시 만들지 않고 이미지(선택 강조, 지역 1.25배)와 라벨 모양만 교체
+  // 5. 선택·지역 상태는 마커를 다시 만들지 않고 이미지(선택 강조, 시·도를 고르면 1.25배)와 라벨 모양만 교체
   const applyStyles = () => {
     if (!window.kakao?.maps) return;
     const region = selectedRegionRef.current;
     markersRef.current.forEach(({ marker, loc, visited, label, labelEl }) => {
       const selected = loc.id === selectedIdRef.current;
-      const scale = region !== null && loc.regionCode === region ? REGION_PIN_SCALE : 1;
+      const scale = region !== null ? REGION_PIN_SCALE : 1;
       marker.setImage(getMarkerImage(loc, visited, selected, scale));
       marker.setZIndex(selected ? 3 : 1);
       labelEl.className = selected ? LABEL_SELECTED_CLASS : LABEL_CLASS;
@@ -496,7 +497,6 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!kakaoReady) return;
-    applyMembership();
     applyStyles();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kakaoReady, selectedRegion]);
@@ -599,19 +599,10 @@ export default function HomePage() {
     focusSpot(loc, sheetHeightFor(nextSnap, true));
   };
 
-  // 마커나 라벨을 누름 → 선택 + 해당 카드로 스크롤 (상세가 열려 있으면 그 명소의 상세로)
+  // 마커나 라벨을 누름 → 그 핀만 이름표(멀리서도) + 시트에 상세 카드
   const handleMarkerClick = (id: number) => {
-    const loc = getLocation(id);
-    if (!loc) return;
-    const nextSnap = snap === "collapsed" ? "middle" : snap;
-    setSelectedId(id);
-    setSnap(nextSnap);
-    if (detailId !== null) {
-      setDetailId(id);
-    } else {
-      setScrollRequest((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }));
-    }
-    focusSpot(loc, sheetHeightFor(nextSnap, detailId !== null));
+    handleOpenDetail(id);
+    setScrollRequest((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }));
   };
   markerClickRef.current = handleMarkerClick;
 
@@ -632,40 +623,15 @@ export default function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSheetHeight]);
 
-  // 지역 칩: 그 지역 장소 범위(/regions의 bounds)가 보이는 영역에 들어오는 가장 가까운 레벨(5보다 가깝지 않게)로 맞춤.
-  // null이면 대한민국 전체. 맞춘 뒤 idle에서 그 화면의 지역 장소를 불러옴
-  const handleSelectRegion = (region: Region | null) => {
-    const nextSelectedId =
-      region && selectedLocation && selectedLocation.regionCode !== region.code ? null : selectedId;
-    setSelectedRegion(region ? region.code : null);
-    setDetailId(null);
-    setSelectedId(nextSelectedId);
-
+  // 범위(시·도나 시·군·구의 장소 범위)가 보이는 영역에 들어오는 가장 가까운 레벨(5보다 가깝지 않게)로 맞춤.
+  // 맞춘 뒤 idle에서 그 화면의 장소를 불러옴
+  const fitToBbox = (bbox: MapBbox) => {
     const kakao = window.kakao;
     const map = mapInstanceRef.current;
-    if (!kakaoReady || !kakao?.maps || !map) {
-      // 대체 지도: 지역 범위(또는 전국)를 그대로 불러옴
-      setQueryBbox(region?.bounds ?? toBbox(KOREA_BOUNDS));
-      return;
-    }
-
-    if (!region) {
-      map.setLevel(getKoreaLevel(map.getNode().clientWidth));
-      map.setCenter(new kakao.maps.LatLng(KOREA_CENTER.lat, KOREA_CENTER.lng));
-      return;
-    }
-
-    if (!region.bounds) {
-      // 장소가 없으면 /regions의 중심과 레벨 사용
-      map.setLevel(region.level);
-      map.setCenter(new kakao.maps.LatLng(region.center.lat, region.center.lng));
-      return;
-    }
-
     const projection = map.getProjection();
     const corners = [
-      { lat: region.bounds.swLat, lng: region.bounds.swLng },
-      { lat: region.bounds.neLat, lng: region.bounds.neLng },
+      { lat: bbox.swLat, lng: bbox.swLng },
+      { lat: bbox.neLat, lng: bbox.neLng },
     ];
     const items = corners.map((c) => {
       const point = projection.containerPointFromCoords(new kakao.maps.LatLng(c.lat, c.lng));
@@ -679,10 +645,74 @@ export default function HomePage() {
     map.setCenter(center);
   };
 
-  const handleToggleFestivalOnly = () => {
-    setFestivalOnly((prev) => !prev);
-    setDetailId(null);
+  // 시·도(region) 또는 시·군·구(sigunguBbox)로 지도 이동. region이 null이면 대한민국 전체
+  const moveToArea = (region: Region | null, sigunguBbox: MapBbox | null = null) => {
+    const kakao = window.kakao;
+    const map = mapInstanceRef.current;
+    if (!kakaoReady || !kakao?.maps || !map) {
+      // 대체 지도: 그 범위(또는 전국)를 그대로 불러옴
+      setQueryBbox(sigunguBbox ?? region?.bounds ?? toBbox(KOREA_BOUNDS));
+      return;
+    }
+    if (!region) {
+      map.setLevel(getKoreaLevel(map.getNode().clientWidth));
+      map.setCenter(new kakao.maps.LatLng(KOREA_CENTER.lat, KOREA_CENTER.lng));
+      return;
+    }
+    const bbox = sigunguBbox ?? region.bounds;
+    if (!bbox) {
+      // 장소가 없으면 /regions의 중심과 레벨 사용
+      map.setLevel(region.level);
+      map.setCenter(new kakao.maps.LatLng(region.center.lat, region.center.lng));
+      return;
+    }
+    fitToBbox(bbox);
   };
+
+  // 필터를 바꿈: 상세는 닫고, 선택한 장소가 새 필터에 안 맞으면 선택도 풂
+  const changeFilters = (next: MapFilters) => {
+    setFilters(next);
+    setDetailId(null);
+    if (selectedLocation && !matchesFilters(selectedLocation, next)) setSelectedId(null);
+  };
+
+  // 장르 칩: 여러 개 선택, 다시 누르면 해제 (지도는 그대로)
+  const handleToggleGenre = (genre: Genre) => {
+    const genres = filters.genres.includes(genre) ? filters.genres.filter((g) => g !== genre) : [...filters.genres, genre];
+    changeFilters({ ...filters, genres });
+  };
+
+  // 시·도 칩: 그 시·도로 이동. 이미 고른 칩을 다시 누르거나 "전체"면 해제하고 대한민국 전체
+  const handleSelectRegion = (region: Region | null) => {
+    const next = region && region.code !== selectedRegion ? region : null;
+    changeFilters({ ...filters, region: next?.code ?? null, sigungu: null });
+    moveToArea(next);
+  };
+
+  // 시·군·구 칩: 그 시·군·구 범위로 이동. 다시 누르면 해제하고 시·도 범위로
+  const handleSelectSigungu = (code: string) => {
+    if (!selectedRegionInfo) return;
+    const next = code === filters.sigungu ? null : sigungus?.find((s) => s.code === code) ?? null;
+    changeFilters({ ...filters, sigungu: next?.code ?? null });
+    moveToArea(selectedRegionInfo, next?.bounds ?? null);
+  };
+
+  // 새로고침·링크로 필터가 있는 채로 들어오면, 지역 정보가 오는 대로 한 번만 그 범위로 이동
+  const initialFitDoneRef = useRef(false);
+  useEffect(() => {
+    if (initialFitDoneRef.current) return;
+    if (!filters.region) {
+      initialFitDoneRef.current = true;
+      return;
+    }
+    if (!selectedRegionInfo) return;
+    if (filters.sigungu && !sigungus) return;
+    // 카카오 SDK가 있으면 지도가 준비될 때까지 기다림 (없으면 대체 지도로 바로)
+    if (!kakaoReady && typeof window !== "undefined" && window.kakao?.maps) return;
+    initialFitDoneRef.current = true;
+    moveToArea(selectedRegionInfo, selectedSigunguInfo?.bounds ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kakaoReady, selectedRegionInfo, sigungus, filters.region, filters.sigungu]);
 
   // 내 위치 버튼
   const handleLocate = () => {
@@ -725,13 +755,10 @@ export default function HomePage() {
       {!kakaoReady && (
         <div className="absolute inset-0 bg-bg">
           {places
-            .filter(
-              (loc) =>
-                isInBounds(loc, fallbackBounds) && (selectedRegion === null || loc.regionCode === selectedRegion)
-            )
+            .filter((loc) => isInBounds(loc, fallbackBounds))
             .map((loc) => {
               const pos = projectToFallbackMap(loc.lat, loc.lng, fallbackBounds);
-              const pin = getPinMarker({ id: loc.id, region: loc.regionName, festival: loc.type === "festival" }, {
+              const pin = getPinMarker({ id: loc.id, genre: loc.genre }, {
                 visited: Boolean(visitedMap.get(loc.id)),
                 selected: selectedId === loc.id,
                 scale: selectedRegion !== null ? REGION_PIN_SCALE : 1,
@@ -771,13 +798,15 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* 위쪽: 축제만 보기 + 시·도 칩 */}
-      <RegionChips
+      {/* 위쪽: 장르 칩 + 시·도 칩 + 시·군·구 칩 */}
+      <FilterChips
         regions={regions}
-        selectedRegion={selectedRegion}
-        onSelect={handleSelectRegion}
-        festivalOnly={festivalOnly}
-        onToggleFestivalOnly={handleToggleFestivalOnly}
+        counts={counts}
+        sigungus={sigungus}
+        filters={filters}
+        onToggleGenre={handleToggleGenre}
+        onSelectRegion={handleSelectRegion}
+        onSelectSigungu={handleSelectSigungu}
         rootRef={chipsRef}
         regionsError={regionsError}
         retryingRegions={retryingRegions}
@@ -810,8 +839,8 @@ export default function HomePage() {
           summary={sheetSummary}
           spots={sheetSpots}
           emptyText={
-            festivalOnly
-              ? "지도를 움직이거나 축제만 보기를 꺼 보세요."
+            filters.genres.length > 0
+              ? "지도를 움직이거나 위에서 장르를 더 골라 보세요."
               : selectedRegion !== null
                 ? "이 화면엔 이 지역 장소가 없어요. 지도를 움직이거나 다른 지역을 골라 보세요."
                 : "지도를 움직이거나 위에서 지역을 골라 보세요."

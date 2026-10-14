@@ -5,6 +5,7 @@ import request from "supertest";
 import { createApp } from "../src/app.js";
 import { parseBbox } from "../src/routes/places.js";
 import { getFestivalInfo, kstDate } from "../src/services/places.js";
+import { upsertSigungus } from "../src/services/sigungu.js";
 import { addPlace, resetPlaces, testDb } from "./helpers/testDb.js";
 
 // 2026-10-13 12:00 KST
@@ -170,6 +171,131 @@ describe("GET /places", () => {
     assert.equal((await request(app).get("/places").query({ bbox: SEOUL_BBOX, type: "shop" })).status, 400);
     assert.equal((await request(app).get("/places").query({ bbox: SEOUL_BBOX, region: "서울" })).status, 400);
     assert.equal((await request(app).get("/places").query({ bbox: SEOUL_BBOX, limit: 301 })).status, 400);
+  });
+});
+
+describe("장르·시·군·구 필터와 칩 개수", () => {
+  const KOREA_BBOX = "33,124,39,132";
+  const names = (body: any) => body.places.map((p: any) => p.name).sort();
+
+  beforeEach(async () => {
+    await resetPlaces();
+    // 수원시 아래 구는 parent_code로 묶임, 광주 동구는 sigungu-labels.json으로 이름이 바뀜
+    await upsertSigungus(testDb, [
+      { regionCode: "11", code: "110", name: "종로구" },
+      { regionCode: "41", code: "110", name: "수원시" },
+      { regionCode: "41", code: "111", name: "수원시 장안구" },
+      { regionCode: "41", code: "115", name: "수원시 팔달구" },
+      { regionCode: "41", code: "410", name: "군포시" },
+      { regionCode: "12", code: "210", name: "동구" },
+    ]);
+    const at = (name: string, regionCode: string, sigunguCode: string, genre: string, lat: number, lng: number, extra = {}) =>
+      addPlace({ name, regionCode, sigunguCode, genre, lat, lng, ...extra });
+    await at("경복궁", "11", "110", "heritage", 37.5796, 126.977);
+    await at("박물관", "11", "110", "exhibition", 37.58, 126.98);
+    await at("숨긴 궁", "11", "110", "heritage", 37.581, 126.981, { hidden: true });
+    await at("한강", "11", "140", "nature", 37.52, 126.99);
+    await at("진행 축제", "11", "110", "festival", 37.57, 126.97, { type: "festival", eventStart: "2026-10-10", eventEnd: "2026-10-20" });
+    await at("끝난 축제", "11", "110", "festival", 37.571, 126.971, { type: "festival", eventStart: "2026-10-01", eventEnd: "2026-10-05" });
+    await at("화성행궁", "41", "111", "heritage", 37.28, 127.01);
+    await at("팔달문", "41", "115", "landmark", 37.27, 127.02);
+    await at("수원 공원", "41", "110", "nature", 37.3, 127.03);
+    await at("군포 유적", "41", "410", "heritage", 37.36, 126.93);
+    await at("광주 유적", "12", "210", "heritage", 35.14, 126.92);
+  });
+
+  it("GET /places: 장르 여러 개, 축제 장르는 진행 중·예정만, 숨김 제외, 항목에 장르와 시 단위 시·군·구", async () => {
+    const app = makeApp();
+    const two = await request(app).get("/places").query({ bbox: KOREA_BBOX, genre: "heritage,exhibition", region: "11" });
+    assert.equal(two.status, 200);
+    assert.deepEqual(names(two.body), ["경복궁", "박물관"]);
+
+    const festival = await request(app).get("/places").query({ bbox: KOREA_BBOX, genre: "festival" });
+    assert.deepEqual(names(festival.body), ["진행 축제"]);
+
+    const gu = await request(app).get("/places").query({ bbox: KOREA_BBOX, genre: "heritage", region: "41" });
+    const hwaseong = gu.body.places.find((p: any) => p.name === "화성행궁");
+    assert.equal(hwaseong.genre, "heritage");
+    assert.equal(hwaseong.sigunguCode, "110");
+    assert.equal(hwaseong.sigunguName, "수원시");
+    const unnamed = (await request(app).get("/places").query({ bbox: KOREA_BBOX, genre: "nature", region: "11" })).body.places[0];
+    assert.deepEqual([unnamed.name, unnamed.sigunguCode, unnamed.sigunguName], ["한강", "140", null]);
+  });
+
+  it("GET /places: 시 단위 시·군·구는 그 아래 구까지, 장르와 함께 걸면 둘 다 만족하는 곳만", async () => {
+    const app = makeApp();
+    const suwon = await request(app).get("/places").query({ bbox: KOREA_BBOX, region: "41", sigungu: "110" });
+    assert.deepEqual(names(suwon.body), ["수원 공원", "팔달문", "화성행궁"]);
+    assert.equal(suwon.body.total, 3);
+
+    const gu = await request(app).get("/places").query({ bbox: KOREA_BBOX, region: "41", sigungu: "115" });
+    assert.deepEqual(names(gu.body), [], "구 코드는 시 단위로 묶여서 따로 고를 수 없음");
+
+    const both = await request(app).get("/places").query({ bbox: KOREA_BBOX, region: "41", sigungu: "110", genre: "heritage,landmark" });
+    assert.deepEqual(names(both.body), ["팔달문", "화성행궁"]);
+    const gunpo = await request(app).get("/places").query({ bbox: KOREA_BBOX, region: "41", sigungu: "410", genre: "heritage" });
+    assert.deepEqual(names(gunpo.body), ["군포 유적"]);
+  });
+
+  it("GET /places/counts: 필터 없으면 전국, 숨김·끝난 축제 제외, 시·군·구는 시·도를 골랐을 때만", async () => {
+    const res = await request(makeApp()).get("/places/counts");
+    assert.equal(res.status, 200);
+    assert.equal(res.body.total, 9);
+    assert.deepEqual(res.body.genres, [
+      { genre: "heritage", count: 4 },
+      { genre: "nature", count: 2 },
+      { genre: "exhibition", count: 1 },
+      { genre: "experience", count: 0 },
+      { genre: "landmark", count: 1 },
+      { genre: "festival", count: 1 },
+    ]);
+    const region = (code: string) => res.body.regions.find((r: any) => r.code === code).count;
+    assert.equal(res.body.regions.length, 16);
+    assert.deepEqual([region("11"), region("41"), region("12"), region("26")], [4, 4, 1, 0]);
+    assert.equal(res.body.sigungus, null);
+  });
+
+  it("GET /places/counts: 장르 칩은 지역만, 지역 칩은 장르만 반영하고, 시·군·구는 시 단위로 묶어 범위와 함께", async () => {
+    const res = await request(makeApp()).get("/places/counts").query({ region: "41", genre: "heritage" });
+    assert.equal(res.body.total, 2);
+    const genre = (g: string) => res.body.genres.find((x: any) => x.genre === g).count;
+    assert.deepEqual([genre("heritage"), genre("landmark"), genre("nature"), genre("festival")], [2, 1, 1, 0]);
+    const region = (code: string) => res.body.regions.find((r: any) => r.code === code).count;
+    assert.deepEqual([region("11"), region("41"), region("12")], [1, 2, 1]);
+    assert.deepEqual(res.body.sigungus, [
+      { code: "110", name: "수원시", count: 1, bounds: { swLat: 37.28, swLng: 127.01, neLat: 37.28, neLng: 127.01 } },
+      { code: "410", name: "군포시", count: 1, bounds: { swLat: 37.36, swLng: 126.93, neLat: 37.36, neLng: 126.93 } },
+    ]);
+
+    // 장르에 맞는 곳이 없는 시도 칩은 남고(0곳), 범위는 null
+    const none = await request(makeApp()).get("/places/counts").query({ region: "41", genre: "exhibition" });
+    assert.deepEqual(none.body.sigungus.map((s: any) => [s.code, s.count, s.bounds]), [["110", 0, null], ["410", 0, null]]);
+
+    // 시·군·구까지 고르면 장르 칩은 그 시 기준
+    const suwon = await request(makeApp()).get("/places/counts").query({ region: "41", sigungu: "110" });
+    assert.equal(suwon.body.total, 3);
+    assert.deepEqual(suwon.body.genres.filter((g: any) => g.count > 0).map((g: any) => [g.genre, g.count]), [["heritage", 1], ["nature", 1], ["landmark", 1]]);
+    assert.deepEqual(suwon.body.sigungus.find((s: any) => s.code === "110").bounds, { swLat: 37.27, swLng: 127.01, neLat: 37.3, neLng: 127.03 });
+  });
+
+  it("GET /places/counts: 광주 구는 덮어쓴 이름, 숨긴 장소만 있는 시·군·구는 안 나옴", async () => {
+    const gwangju = await request(makeApp()).get("/places/counts").query({ region: "12" });
+    assert.deepEqual(gwangju.body.sigungus.map((s: any) => [s.code, s.name, s.count]), [["210", "광주 동구", 1]]);
+
+    await addPlace({ name: "숨긴 군포", regionCode: "41", sigunguCode: "500", genre: "heritage", lat: 37.2, lng: 127.4, hidden: true });
+    const gyeonggi = await request(makeApp()).get("/places/counts").query({ region: "41" });
+    assert.deepEqual(gyeonggi.body.sigungus.map((s: any) => s.code), ["110", "410"]);
+  });
+
+  it("잘못된 장르·시·군·구는 400 (목록·개수 모두)", async () => {
+    const app = makeApp();
+    for (const query of [{ genre: "food" }, { genre: "" }, { genre: "heritage,food" }, { sigungu: "110" }, { region: "41", sigungu: "수원" }]) {
+      const list = await request(app).get("/places").query({ bbox: KOREA_BBOX, ...query });
+      const counts = await request(app).get("/places/counts").query(query);
+      assert.equal(list.status, 400, JSON.stringify(query));
+      assert.equal(counts.status, 400, JSON.stringify(query));
+      assert.ok(counts.body.error);
+    }
   });
 });
 

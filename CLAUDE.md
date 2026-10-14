@@ -46,7 +46,8 @@ Concept: "regional color sticker book" for people in their 20s. Light, crisp, ap
 
 - **Stickers:** stamps and badges look like stickers: thick white border, slight tilt, short shadow (`.sticker` in `globals.css`, tilt via `--tilt`).
 - **Tokens** (`tailwind.config.ts`): ink navy `ink #14193A` (text, primary buttons), `bg #F5F6FA`, `card #FFFFFF`, `line #E3E6EF` (thin borders), `muted #6B7088`, electric blue `point #3D5AFE`, lemon `lemon #FFE14D` (badges, highlights, and festival pins/badges only).
-- **Region colors:** each region has its own color, used the same way in chips, map markers, progress, and badges. The mapping lives only in `frontend/src/theme/regions.ts` (`getRegionColor(name)` returns `{fill, tint, on}`). Unknown or missing regions get `DEFAULT_REGION_COLOR`. Region order and names come from `GET /regions` (`shortName`, keyed by TourAPI 시·도 code); never hardcode them elsewhere. The 16 시·도 fills plus lemon are at least CIEDE2000 ΔE 14 apart, and ink navy reaches 4.5:1 on every fill; re-check both when changing a color. Festivals use `FESTIVAL_COLOR` (lemon) for pins and the "진행 중"/"D-n" badge (`components/map/FestivalBadge.tsx`), never a region color; pins stay text-free, so the badge goes on labels and cards.
+- **Region colors:** each region has its own color, used the same way in 시·도 chips, passport progress, and region-master badges (not on map pins; see genre colors). The mapping lives only in `frontend/src/theme/regions.ts` (`getRegionColor(name)` returns `{fill, tint, on}`). Unknown or missing regions get `DEFAULT_REGION_COLOR`. Region order and names come from `GET /regions` (`shortName`, keyed by TourAPI 시·도 code); never hardcode them elsewhere. The 16 시·도 fills plus lemon are at least CIEDE2000 ΔE 14 apart, and ink navy reaches 4.5:1 on every fill; re-check both when changing a color. Festivals use `FESTIVAL_COLOR` (lemon) for pins and the "진행 중"/"D-n" badge (`components/map/FestivalBadge.tsx`), never a region color; pins stay text-free, so the badge goes on labels and cards.
+- **Genre colors:** map pins, genre chips (the color dot is the legend), and the map sheet's cards/list/detail (`GenreTag`) use genre colors from `frontend/src/theme/genres.ts` only (`getGenreColor(genre)`, `GENRE_LABEL`, `GENRE_ORDER`). Five deep fills (heritage `#9F1239`, nature `#166534`, exhibition `#7E22CE`, experience `#B03F0A`, landmark `#0E7490`) take white text (≥ 5.3:1); festival is lemon with ink text. They are at least CIEDE2000 ΔE 15 from every region fill, lemon, ink, and point, and ΔE 21 from each other; re-check both when changing a color. Genre keys and order match the backend (`services/genres.ts` `GENRES`).
 - **Font:** Pretendard only, with weights 400/600/800 for hierarchy. No Black Han Sans, IBM Plex Mono, or Noto Sans KR. Use `tabular-nums` for numbers.
 - **Radius hierarchy:** large sheet `rounded-sheet` 28px, card `rounded-card` 20px, button `rounded-btn` 16px, chip `rounded-full`. Don't give every element the same radius or the same grey shadow. Keep shadows very faint (`shadow-sheet`, `shadow-sticker`, `shadow-float`) and separate things with thin `border-line` borders instead.
 - **Don't use:** page numbers like "PAGE 01", lat/lng headers, English all-caps labels, meta text joined with dots, buttons with arrows (→), or government terms like "출입국/사증/색인". Use only "여권", "도장", "뱃지", "발자국", "쿠폰".
@@ -73,7 +74,7 @@ v2-only scripts (to be replaced for Base Sepolia): `deploy:sepolia`, `register:s
 
 ### backend/ (Express, ESM TypeScript, Prisma 7 + PostgreSQL 16, port 4000)
 ```bash
-npm run build          # tsc -> dist/ (dist/ is committed, including dist/generated)
+npm run build          # tsc -> dist/ (dist/ is gitignored; build before `npm start`)
 npm test               # pretest migrates logtrip_test, then node --test (one file at a time) via tsx, supertest
 node --import tsx --test test/places.test.ts   # single file (run npm run pretest once first); --test-name-pattern="..." for one case
 npm run db:migrate     # prisma migrate dev on logtrip_dev (after editing prisma/schema.prisma)
@@ -82,6 +83,8 @@ npm run sync:tourapi -- --dry-run   # estimate counts + API calls first (about 4
 npm run sync:tourapi   # TourAPI → places. --region 11, --kind attraction|culture|festival, --max-calls 900 (split across days), --refresh, --page-size, --delay, --no-link
 npm run link:legacy    # re-link v2 locations.json to places (no TourAPI calls)
 npm run places:featured   # re-apply the featured-place rule from stored categories after editing data/featured-*.json (no TourAPI calls)
+npm run places:genres     # recompute map genres from stored categories after editing data/genres.json (no TourAPI calls)
+npm run sync:sigungu      # 시·군·구 names via ldongCode2 (1 call); --no-fetch only recomputes the city grouping
 npm run photo:score -- --photo ./a.jpg --place 123   # print CLIP similarity + screen score (downloads the model once; for tuning thresholds)
 ```
 Postgres CLI tools are at `/opt/homebrew/opt/postgresql@16/bin` if not on PATH.
@@ -123,8 +126,7 @@ npx next build --no-lint   # plain `npm run build` also runs ESLint, which we do
   - `GET /regions` returns place count, ongoing/upcoming festival counts, and bounds per 시·도.
   - The v2 regions endpoint moved to `GET /v2/regions`.
 - **Map** (`app/page.tsx`): places come from `hooks/usePlaces.ts`. It refetches on each user-made `idle` (bbox rounded to about 100m, previous data kept), and markers are diffed by id.
-  - Region chips (`RegionChips`) use 시·도 codes, plus a "축제만 보기" toggle; a chip fits the region's `bounds`.
-  - With a region selected, labels are de-overlapped with `pickVisibleLabels` at any zoom. There are too many places to show them all, so `placeLabels` is no longer used here.
+  - Chips, labels, and the list sheet are described in "map filters" below.
   - The sheet's stamp button and "visited" state are described in step 3a.
   - The overall progress bar is gone until step 3a.
 
@@ -310,6 +312,24 @@ There is no human review queue; every decision is automatic (design §4).
   - `/merchant/redemptions` and `/admin/redemptions`.
   - The account menu gets "QR 스캔" and "사용 내역" (merchants) and "소각 확인" (admins).
 - **Tests:** `test/couponUse.test.ts` (swap, QR, scan, redeem queue, permissions). Shared fakes are in `test/helpers/coupons.ts` (`fakeChain`, `fakeRedeemer`, `ownCoupon`).
+
+## v3 so far (map filters: genres and 시·군·구)
+
+- **Genres** (`backend/data/genres.json`, `services/genres.ts`): `heritage | nature | exhibition | experience | landmark | festival`, stored in `places.genre`.
+  - Festivals (`type=festival`) are always `festival`. Otherwise: contentId exceptions (`places`, 5 entries) → longest `lclsSystm3` prefix in `rules` → `fallback` (`experience`). The loader rejects mapping an attraction to `festival`, unknown genres, and duplicate prefixes.
+  - `genreOf` runs on every upsert; `applyGenreRule` runs at the end of a full sync and from `npm run places:genres`. Hidden places get a genre too.
+- **시·군·구** (`sigungus` table, `services/sigungu.ts`): names from `ldongCode2` with `lDongListYn=Y` (one call; falls back to one call per 시·도). `sync:tourapi` also fetches them at the start.
+  - `parent_code` groups 일반구 under their city (a name that starts with another name in the same 시·도 plus a space: 수원시 장안구 → 수원시). Map chips and the `sigungu` filter work on the city code, which includes its 구.
+  - `data/sigungu-labels.json` renames chips without touching the stored name (전남광주's 광주 구 → "광주 동구" …).
+- **API** (`routes/places.ts` `parsePlaceFilter`):
+  - `GET /places` also takes `genre=a,b` and `sigungu=` (needs `region`; 400 otherwise). Items carry `genre`, `sigunguCode`, `sigunguName` (city level). The 300 cap, grid sampling, and visibility rules are unchanged.
+  - `GET /places/counts?genre=&region=&sigungu=` is nationwide (no bbox): `total`; `genres` (all six, with region/sigungu filters only); `regions` (16, with the genre filter only); `sigungus` (only with `region`: city-level code, name, count with the genre filter, and bounds, null when 0).
+- **Frontend:**
+  - Filters live in the URL (`?genre=heritage,nature&region=41&sigungu=110`, `hooks/useMapFilters.ts`, `router.replace`); the page wraps the map in `Suspense` for `useSearchParams`. On load with a region, the map fits it once.
+  - `components/map/FilterChips.tsx` has three horizontally scrolling rows: genre chips (multi-select, count), 시·도 chips (region color, tap again to clear), and 시·군·구 chips (only with a region and more than one 시·군·구; tap again to go back to the 시·도). "축제만 보기" is gone; use the 축제 genre chip. Counts come from `hooks/usePlaceCounts.ts`.
+  - Pins (`utils/stampMarker.ts`) are filled with the genre color: a white dashed ring when not visited, a check when visited, and a sparkle on festivals.
+  - Markers always go through `MarkerClusterer`. Labels show only at `LABEL_MAX_LEVEL` (7) or closer, de-overlapped with `pickVisibleLabels`; farther out only the selected pin's label shows. Tapping a pin opens its detail in the sheet.
+  - The expanded sheet lists the current filter and view: thumbnail, name, `GenreTag`, and "시·도 시·군·구". Tapping a row moves the map there and opens the detail.
 
 ## What is left of v2
 

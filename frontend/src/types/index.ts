@@ -1,6 +1,9 @@
 // v3 장소 (GET /places, GET /places/:id)
 export type PlaceKind = "attraction" | "festival";
 
+// 지도 장르 (백엔드 data/genres.json). 색과 이름은 theme/genres.ts
+export type Genre = "heritage" | "nature" | "exhibition" | "experience" | "landmark" | "festival";
+
 export interface FestivalInfo {
   start: string; // YYYY-MM-DD
   end: string;
@@ -19,6 +22,10 @@ export interface PlaceItem {
   regionCode: string;
   // 시·도 짧은 이름 (서울, 전남광주 …). 지역색 키
   regionName: string;
+  // 시 단위로 묶은 시·군·구 (수원시 장안구 → 수원시). 모르면 null
+  sigunguCode: string | null;
+  sigunguName: string | null;
+  genre: Genre | null;
   imageUrl: string | null;
   thumbnailUrl: string | null;
   radiusMeter: number;
@@ -41,6 +48,25 @@ export interface MapBbox {
   swLng: number;
   neLat: number;
   neLng: number;
+}
+
+// 칩 개수 (GET /places/counts). 각 줄은 자기 축을 뺀 나머지 필터로 셈
+export interface PlaceCounts {
+  total: number;
+  // 장르 칩: 시·도·시·군·구 필터만 반영
+  genres: { genre: Genre; count: number }[];
+  // 시·도 칩: 장르 필터만 반영
+  regions: { code: string; count: number }[];
+  // 시·도를 골랐을 때만. 시 단위 시·군·구, 숫자와 범위는 장르 필터 반영 (0곳이면 bounds null)
+  sigungus: { code: string; name: string; count: number; bounds: MapBbox | null }[] | null;
+}
+
+// 지도 필터 (URL ?genre=heritage,nature&region=11&sigungu=110)
+export interface MapFilters {
+  // 비어 있으면 전체
+  genres: Genre[];
+  region: string | null;
+  sigungu: string | null;
 }
 
 // v3 시·도 (GET /regions). 코드는 TourAPI 법정동 시·도 코드

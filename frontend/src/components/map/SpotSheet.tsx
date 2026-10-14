@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, ChevronLeft } from "lucide-react";
-import { RegionTag } from "@/components/RegionTag";
 import { SpotCard, SpotRow, formatDistance, type SpotView } from "@/components/map/SpotCard";
 import { FestivalBadge, formatFestivalPeriod } from "@/components/map/FestivalBadge";
+import { GenreTag, placeArea } from "@/components/map/GenreTag";
 
 export type SheetSnap = "collapsed" | "middle" | "expanded";
 
@@ -247,9 +247,10 @@ export function SpotSheet({
           {detail ? (
             <div className="px-5 pb-5 space-y-4">
               <div className="space-y-2">
-                <span className="flex items-center gap-1.5">
-                  <RegionTag region={detail.loc.regionName} />
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <GenreTag genre={detail.loc.genre} />
                   {detail.loc.festival && <FestivalBadge festival={detail.loc.festival} />}
+                  <span className="text-xs text-muted truncate">{placeArea(detail.loc)}</span>
                 </span>
                 <h2 className="text-2xl font-extrabold text-ink leading-tight">{detail.loc.name}</h2>
                 {detail.loc.festival && (

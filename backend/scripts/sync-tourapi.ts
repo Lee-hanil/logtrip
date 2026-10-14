@@ -10,6 +10,7 @@
 // 기준: 관광지·문화시설은 대표 이미지가 있어야 저장(없으면 제외, 이미 있던 장소는 숨김). 축제는 이미지 없어도 저장.
 // 대표 명소 기준(data/featured-categories.json, data/featured-places.json) 밖이면 숨긴 채로 저장(not_featured).
 // 필수 명소는 분류·이미지와 상관없이 보임. 좌표 없는 항목은 제외. 같은 contentid는 갱신(upsert). 도장이 걸린 장소는 지우지 않음.
+// 장르(data/genres.json)는 저장할 때와 끝에 한 번 더 계산. 시·군·구 이름(ldongCode2)도 시작할 때 받음(1번).
 
 import { parseArgs } from "node:util";
 
@@ -17,6 +18,7 @@ import { config } from "../src/config.js";
 import { loadData } from "../src/data.js";
 import { createDb } from "../src/db.js";
 import { applyFeaturedRule, loadFeaturedRules } from "../src/services/featured.js";
+import { applyGenreRule, loadGenreRules } from "../src/services/genres.js";
 import { linkLegacyLocations } from "../src/services/legacyLink.js";
 import {
   SYNC_TARGETS,
@@ -30,6 +32,7 @@ import {
   type SyncTargetKey,
 } from "../src/services/placeSync.js";
 import { readRegionSeeds, upsertRegions } from "../src/services/regions.js";
+import { fetchSigungus, upsertSigungus } from "../src/services/sigungu.js";
 import { TourApiAuthError, TourApiQuotaError, createTourApiClient, type FetchPageFn } from "../src/services/tourapi.js";
 
 // 공공데이터포털 "한국관광공사_국문 관광정보 서비스_GW" 개발계정 일일 트래픽
@@ -89,6 +92,7 @@ const fetchPage = (async (operation, params) => {
 }) as FetchPageFn;
 
 const featured = loadFeaturedRules();
+const genres = loadGenreRules();
 const seeds = readRegionSeeds();
 const regionName = new Map(seeds.map((s) => [s.code, s.shortName]));
 if (values.region && !regionName.has(values.region)) {
@@ -115,7 +119,7 @@ async function dryRun() {
 
   const header = ["시·도".padEnd(6), ...targets.map((t) => pad(`${SYNC_TARGETS[t].label}(저장/전체)`, 18)), pad("호출", 6)];
   console.log(`\n${header.join(" ")}`);
-  let totalCalls = 1; // ldongCode2
+  let totalCalls = 2; // ldongCode2 시·도 1번 + 시·군·구 전체 목록 1번
   const totals = Object.fromEntries(targets.map((t) => [t, { saved: 0, total: 0 }])) as Record<SyncTargetKey, { saved: number; total: number }>;
   const skipTotals: SkipCounts = {};
   for (const code of regionCodes) {
@@ -141,7 +145,7 @@ async function dryRun() {
   const totalAll = targets.reduce((a, t) => a + totals[t].total, 0);
   console.log(`\n예상 저장: 약 ${savedAll}곳 / TourAPI 전체 ${totalAll}건`);
   console.log(`예상 제외(표본 비율 추정): ${Object.entries(skipTotals).map(([r, n]) => `${SKIP_LABEL[r as SkipReason]} 약 ${n}`).join(", ") || "없음"}`);
-  console.log(`필요한 호출: ${totalCalls}번 (페이지 크기 ${pageSize}, 시·도 정보 1번 포함). 이번 dry-run에 ${sampleCalls}번 사용`);
+  console.log(`필요한 호출: ${totalCalls}번 (페이지 크기 ${pageSize}, 시·도·시·군·구 정보 2번 포함). 이번 dry-run에 ${sampleCalls}번 사용`);
   const today = totalCalls + calls;
   if (today <= DAILY_LIMIT) {
     console.log(`하루 한도 ${DAILY_LIMIT}건 안에 끝나요 (오늘 dry-run ${calls}번 + 수집 ${totalCalls}번 = ${today}번).`);
@@ -163,6 +167,8 @@ async function run() {
       console.warn(`[경고] TourAPI에는 있는데 data/regions-v3.json에 없는 시·도: ${missing.map((c) => `${c} ${names.get(c)}`).join(", ")}`);
     }
     console.log(`지역 ${upserted.length}곳 갱신`);
+    const sigungus = await upsertSigungus(db, await fetchSigungus(fetchPage, seeds.map((s) => s.code)));
+    console.log(`시·군·구 ${sigungus}곳 이름 갱신`);
 
     // 2. 1단계에서 이미지 기준 없이 받은 장소 정리 (지우지 않고 숨김)
     const hiddenOld = await hidePlacesWithoutImage(db, featured.places);
@@ -190,6 +196,7 @@ async function run() {
           log: (message) => console.log(message),
           beforeCall: () => calls < maxCalls,
           featured,
+          genres,
         });
         lines.push({
           target,
@@ -223,6 +230,8 @@ async function run() {
     if (!stopped) {
       const applied = await applyFeaturedRule(db, featured);
       console.log(`\n대표 명소 기준: 숨김 ${applied.hidden}, 다시 보임 ${applied.shown}, 분류 모름 ${applied.unknownCategory}`);
+      const genreResult = await applyGenreRule(db, genres);
+      console.log(`장르: 바뀐 곳 ${genreResult.changed}, 기본값(${genres.fallback}) ${genreResult.fallback}`);
     }
 
     const byRegion = await db.$queryRaw<{ region_code: string; content_type_id: number; visible: bigint; hidden: bigint }[]>`

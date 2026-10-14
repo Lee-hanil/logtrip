@@ -1,12 +1,15 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 
 import type { Db } from "../db.js";
+import { GENRES, isGenre } from "../services/genres.js";
 import {
   MAX_PLACES,
+  countPlaces,
   findPlaceById,
   findPlacesInBbox,
   listRegionSummaries,
   type Bbox,
+  type PlaceFilter,
   type PlaceKind,
 } from "../services/places.js";
 
@@ -31,6 +34,32 @@ export function parseBbox(raw: unknown): Bbox | null {
 }
 
 /**
+ * genre(쉼표로 여러 개)·region·sigungu 쿼리 → 필터, 틀리면 오류 문구.
+ * sigungu는 시 단위 코드(수원시면 그 아래 구 전부)이고 region이 있어야 함.
+ */
+export function parsePlaceFilter(query: Request["query"]): { filter: PlaceFilter } | { error: string } {
+  const filter: PlaceFilter = {};
+  if (query.genre !== undefined) {
+    const parts = typeof query.genre === "string" ? query.genre.split(",").filter(Boolean) : null;
+    if (!parts || parts.length === 0 || !parts.every(isGenre)) {
+      return { error: `genre는 ${GENRES.join(", ")} 중에서 쉼표로 이어 보내 주세요.` };
+    }
+    filter.genres = [...new Set(parts)];
+  }
+  const code = /^\d{1,10}$/;
+  if (query.region !== undefined) {
+    if (typeof query.region !== "string" || !code.test(query.region)) return { error: "region은 시·도 코드(숫자)여야 해요." };
+    filter.region = query.region;
+  }
+  if (query.sigungu !== undefined) {
+    if (typeof query.sigungu !== "string" || !code.test(query.sigungu)) return { error: "sigungu는 시·군·구 코드(숫자)여야 해요." };
+    if (!filter.region) return { error: "sigungu를 쓰려면 region(시·도 코드)도 보내 주세요." };
+    filter.sigungu = query.sigungu;
+  }
+  return { filter };
+}
+
+/**
  * v3 장소·지역 API (PostgreSQL). db가 없으면(DATABASE_URL 미설정) 503.
  */
 export function createPlaceRouter({ db, now }: { db: Db | null; now: () => number }) {
@@ -45,7 +74,7 @@ export function createPlaceRouter({ db, now }: { db: Db | null; now: () => numbe
     next();
   };
 
-  // GET /places?bbox=swLat,swLng,neLat,neLng&type=attraction|festival&region=11&limit=300
+  // GET /places?bbox=swLat,swLng,neLat,neLng&type=attraction|festival&genre=heritage,nature&region=11&sigungu=110&limit=300
   router.get("/places", requireDb, wrap(async (req: Request, res: Response) => {
     const bbox = parseBbox(req.query.bbox);
     if (!bbox) {
@@ -57,9 +86,9 @@ export function createPlaceRouter({ db, now }: { db: Db | null; now: () => numbe
       res.status(400).json({ error: "type은 attraction 또는 festival이어야 해요." });
       return;
     }
-    const region = req.query.region;
-    if (region !== undefined && (typeof region !== "string" || !/^\d{1,10}$/.test(region))) {
-      res.status(400).json({ error: "region은 시·도 코드(숫자)여야 해요." });
+    const parsed = parsePlaceFilter(req.query);
+    if ("error" in parsed) {
+      res.status(400).json({ error: parsed.error });
       return;
     }
     let limit = MAX_PLACES;
@@ -74,11 +103,21 @@ export function createPlaceRouter({ db, now }: { db: Db | null; now: () => numbe
     const result = await findPlacesInBbox(db!, {
       bbox,
       type: type as PlaceKind | undefined,
-      region: region as string | undefined,
+      ...parsed.filter,
       limit,
       nowMs: now(),
     });
     res.json(result);
+  }));
+
+  // GET /places/counts?genre=&region=&sigungu= — 칩 개수 (전국 기준, 화면 범위 무관). /places/:id보다 먼저
+  router.get("/places/counts", requireDb, wrap(async (req: Request, res: Response) => {
+    const parsed = parsePlaceFilter(req.query);
+    if ("error" in parsed) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    res.json(await countPlaces(db!, { ...parsed.filter, nowMs: now() }));
   }));
 
   router.get("/places/:id", requireDb, wrap(async (req: Request, res: Response) => {

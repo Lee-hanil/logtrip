@@ -1,6 +1,7 @@
 import type { Db } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { loadFeaturedRules, notFeaturedReason, type FeaturedRules } from "./featured.js";
+import { genreOf, loadGenreRules, type GenreRules } from "./genres.js";
 import { DEFAULT_RADIUS_METER, kstDate, type PlaceKind } from "./places.js";
 import { sleep, type FetchPageFn, type TourApiItem } from "./tourapi.js";
 
@@ -118,18 +119,24 @@ export function mapTourApiItem(
 
 /**
  * 저장하면서 대표 명소 기준도 적용: 기준 밖 관광지·문화시설은 숨긴 채로 넣음(not_featured), 기준 안이면 보이게.
- * 반경, 지역 마스터 기준, v2 연결은 수집이 덮어쓰지 않음.
+ * 장르(data/genres.json)도 같이 계산. 반경, 지역 마스터 기준, v2 연결은 수집이 덮어쓰지 않음.
  */
-export async function upsertPlaces(db: Db, rows: PlaceFields[], syncedAt: Date, rules: FeaturedRules = loadFeaturedRules()) {
+export async function upsertPlaces(
+  db: Db,
+  rows: PlaceFields[],
+  syncedAt: Date,
+  rules: FeaturedRules = loadFeaturedRules(),
+  genres: GenreRules = loadGenreRules()
+) {
   if (rows.length === 0) return;
   await db.$transaction(
     rows.map((row) => {
       const hiddenReason = notFeaturedReason(row, rules);
-      const visibility = { hidden: hiddenReason !== null, hiddenReason };
+      const derived = { hidden: hiddenReason !== null, hiddenReason, genre: genreOf(row, genres) };
       return db.place.upsert({
         where: { tourapiId: row.tourapiId },
-        create: { ...row, ...visibility, radiusMeter: DEFAULT_RADIUS_METER[row.type], syncedAt },
-        update: { ...row, ...visibility, syncedAt },
+        create: { ...row, ...derived, radiusMeter: DEFAULT_RADIUS_METER[row.type], syncedAt },
+        update: { ...row, ...derived, syncedAt },
       });
     })
   );
@@ -188,6 +195,8 @@ export interface SyncOptions {
   beforeCall?: () => boolean;
   // 대표 명소 기준 (없으면 data/ 설정 파일)
   featured?: FeaturedRules;
+  // 장르 매핑 (없으면 data/genres.json)
+  genres?: GenreRules;
 }
 
 export interface SyncResult {
@@ -216,6 +225,7 @@ export async function syncPlaces({
   log = () => {},
   beforeCall = () => true,
   featured = loadFeaturedRules(),
+  genres = loadGenreRules(),
 }: SyncOptions): Promise<SyncResult> {
   const { kind, contentTypeId, label } = SYNC_TARGETS[target];
   const regionCodes = new Set((await db.region.findMany({ select: { code: true } })).map((r) => r.code));
@@ -263,7 +273,7 @@ export async function syncPlaces({
           if (mapped.skip === "no_image" && mapped.tourapiId) noImageIds.push(mapped.tourapiId);
         }
       }
-      await upsertPlaces(db, rows, new Date(nowMs), featured);
+      await upsertPlaces(db, rows, new Date(nowMs), featured, genres);
       const pageHidden = await hideSkipped(db, noImageIds);
       pages += 1;
       upserted += rows.length;

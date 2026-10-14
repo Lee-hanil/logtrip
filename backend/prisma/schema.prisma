@@ -156,8 +156,22 @@ model Region {
 
   places    Place[]
   merchants Merchant[]
+  sigungus  Sigungu[]
 
   @@map("regions")
+}
+
+// 시·군·구 이름 (TourAPI ldongCode2, lDongSignguCd). places.sigungu_code와는 FK 없이 (region_code, code)로 맞춤
+model Sigungu {
+  regionCode String  @map("region_code")
+  region     Region  @relation(fields: [regionCode], references: [code])
+  code       String
+  name       String
+  // 구가 있는 시의 구(수원시 장안구)면 그 시 코드(수원시). 지도 칩은 시 단위로 묶음
+  parentCode String? @map("parent_code")
+
+  @@id([regionCode, code])
+  @@map("sigungus")
 }
 
 model Place {
@@ -193,6 +207,8 @@ model Place {
   // no_image: 대표 이미지 없는 관광지·문화시설 (사진 인증 기준 이미지가 없음)
   // not_featured: 대표 명소 분류도 필수 명소도 아님
   hiddenReason      String?   @map("hidden_reason")
+  // 지도 장르 (heritage|nature|exhibition|experience|landmark|festival). data/genres.json 기준, 수집·npm run places:genres 때 계산
+  genre             String?
   syncedAt          DateTime  @map("synced_at")
   createdAt         DateTime  @default(now()) @map("created_at")
 
@@ -205,6 +221,8 @@ model Place {
   @@index([regionCode, type])
   @@index([type, eventEnd])
   @@index([hidden])
+  @@index([regionCode, sigunguCode])
+  @@index([genre])
   @@map("places")
 }
 

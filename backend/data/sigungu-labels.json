@@ -1,0 +1,10 @@
+{
+  "description": "지도 칩에 보여줄 시·군·구 이름 덮어쓰기. TourAPI 이름은 sigungus.name에 그대로 두고 응답에서만 바꿈. 전남광주(12)의 광주 구는 '동구'처럼 와서 '광주'를 붙임",
+  "labels": [
+    { "regionCode": "12", "code": "210", "label": "광주 동구" },
+    { "regionCode": "12", "code": "240", "label": "광주 서구" },
+    { "regionCode": "12", "code": "270", "label": "광주 남구" },
+    { "regionCode": "12", "code": "300", "label": "광주 북구" },
+    { "regionCode": "12", "code": "330", "label": "광주 광산구" }
+  ]
+}
