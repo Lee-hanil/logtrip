@@ -22,6 +22,34 @@
 | 도장 증명 | 여권 시트 "블록체인 증명" | 하루 도장을 머클 트리로 묶어 루트를 `StampAnchor`에 고정. 도장마다 증명(proof)을 보여 주고, "검증하기"로 컨트랙트 `verify`를 호출 |
 | 피드 | `/feed/[id]` | 공유를 켠 도장만 장소별로 공개(닉네임, 메모, 사진). 지갑 주소는 보이지 않음 |
 
+### 화면
+
+로컬 dev 서버와 Base Sepolia에서 2026-10-16에 찍었습니다. 휴대폰 화면은 390×844, PC 화면은 1440×900입니다.
+
+**지도**
+
+| 첫 화면 안내 | 로그인 | 지도 전체 | 서울 → 종로구 | 명소 상세 |
+|:-:|:-:|:-:|:-:|:-:|
+| <img src="docs/screenshots/01.png" width="160" alt="첫 화면 3줄 안내"> | <img src="docs/screenshots/02.png" width="160" alt="카카오·구글 로그인"> | <img src="docs/screenshots/03.png" width="160" alt="장르 칩과 시·도 칩이 있는 전국 지도"> | <img src="docs/screenshots/04.png" width="160" alt="서울 종로구 필터와 목록 시트"> | <img src="docs/screenshots/05.png" width="160" alt="명소 상세 카드"> |
+
+**체크인과 여권**
+
+| 체크인 결과 | 재촬영 안내 | 여권과 배지 | 도장 증명 |
+|:-:|:-:|:-:|:-:|
+| <img src="docs/screenshots/06.png" width="160" alt="도장을 받았어요, 발자국 +1"> | <img src="docs/screenshots/07.png" width="160" alt="다시 찍어볼래요? 재촬영 안내"> | <img src="docs/screenshots/08.png" width="160" alt="여권: 강원 첫발 배지"> | <img src="docs/screenshots/13.png" width="160" alt="온체인 검증 통과와 머클 증명"> |
+
+**쿠폰**
+
+| 쿠폰샵 | 쿠폰함 | QR 쓰기 | 가게 스캔 "사용 완료" |
+|:-:|:-:|:-:|:-:|
+| <img src="docs/screenshots/09.png" width="160" alt="쿠폰샵"> | <img src="docs/screenshots/10.png" width="160" alt="쿠폰함, 가게 주소와 지도 링크"> | <img src="docs/screenshots/11.png" width="160" alt="60초 일회용 QR"> | <img src="docs/screenshots/12.png" width="160" alt="가게 화면 사용 완료"> |
+
+**운영자와 온체인**
+
+| 도장 고정 기록 (운영자) | Basescan: 하루 루트 고정 트랜잭션 |
+|:-:|:-:|
+| <img src="docs/screenshots/14.png" width="400" alt="운영자 도장 고정 기록"> | <img src="docs/screenshots/15.png" width="400" alt="Basescan anchor 트랜잭션 Success"> |
+
 ## 2. 아키텍처
 
 ```mermaid
