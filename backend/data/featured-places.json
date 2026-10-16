@@ -1,0 +1,1035 @@
+{
+  "description": "필수 명소 (TourAPI contentId). 분류 화이트리스트 밖이거나 대표 이미지가 없어도 지도·마스터·체크인 대상. 바꾼 뒤 npm run places:featured 로 다시 적용 (이 목록에서 DB에 없는 곳은 다음 수집 때 들어옴)",
+  "places": [
+    {
+      "contentId": "126504",
+      "name": "봉은사",
+      "region": "서울"
+    },
+    {
+      "contentId": "128144",
+      "name": "조계사",
+      "region": "서울"
+    },
+    {
+      "contentId": "128866",
+      "name": "길상사",
+      "region": "서울"
+    },
+    {
+      "contentId": "126804",
+      "name": "서울 명동성당",
+      "region": "서울"
+    },
+    {
+      "contentId": "250330",
+      "name": "약현성당",
+      "region": "서울"
+    },
+    {
+      "contentId": "126528",
+      "name": "절두산 순교성지",
+      "region": "서울"
+    },
+    {
+      "contentId": "129507",
+      "name": "청계천",
+      "region": "서울"
+    },
+    {
+      "contentId": "1059479",
+      "name": "여의도한강공원",
+      "region": "서울"
+    },
+    {
+      "contentId": "970138",
+      "name": "반포한강공원",
+      "region": "서울"
+    },
+    {
+      "contentId": "1030763",
+      "name": "뚝섬한강공원",
+      "region": "서울"
+    },
+    {
+      "contentId": "126532",
+      "name": "올림픽공원",
+      "region": "서울"
+    },
+    {
+      "contentId": "128611",
+      "name": "서울숲",
+      "region": "서울"
+    },
+    {
+      "contentId": "2654607",
+      "name": "하늘공원",
+      "region": "서울"
+    },
+    {
+      "contentId": "128021",
+      "name": "월드컵공원",
+      "region": "서울"
+    },
+    {
+      "contentId": "2661405",
+      "name": "선유도공원",
+      "region": "서울"
+    },
+    {
+      "contentId": "126485",
+      "name": "남산공원",
+      "region": "서울"
+    },
+    {
+      "contentId": "775394",
+      "name": "광화문광장",
+      "region": "서울"
+    },
+    {
+      "contentId": "2037020",
+      "name": "서촌마을",
+      "region": "서울"
+    },
+    {
+      "contentId": "1102845",
+      "name": "이화벽화마을",
+      "region": "서울"
+    },
+    {
+      "contentId": "264353",
+      "name": "인사동",
+      "region": "서울"
+    },
+    {
+      "contentId": "987720",
+      "name": "신사동 가로수길",
+      "region": "서울"
+    },
+    {
+      "contentId": "128776",
+      "name": "남산케이블카",
+      "region": "서울"
+    },
+    {
+      "contentId": "2470006",
+      "name": "동대문디자인플라자(DDP)",
+      "region": "서울"
+    },
+    {
+      "contentId": "130431",
+      "name": "전쟁기념관",
+      "region": "서울"
+    },
+    {
+      "contentId": "130473",
+      "name": "백범김구기념관",
+      "region": "서울"
+    },
+    {
+      "contentId": "129794",
+      "name": "안중근의사기념관",
+      "region": "서울"
+    },
+    {
+      "contentId": "130152",
+      "name": "서대문형무소역사관",
+      "region": "서울"
+    },
+    {
+      "contentId": "125534",
+      "name": "강화 전등사",
+      "region": "인천"
+    },
+    {
+      "contentId": "125533",
+      "name": "보문사(강화)",
+      "region": "인천"
+    },
+    {
+      "contentId": "2465107",
+      "name": "송도 센트럴파크",
+      "region": "인천"
+    },
+    {
+      "contentId": "128027",
+      "name": "인천대공원",
+      "region": "인천"
+    },
+    {
+      "contentId": "125531",
+      "name": "용주사(화성)",
+      "region": "경기"
+    },
+    {
+      "contentId": "127197",
+      "name": "일산호수공원",
+      "region": "경기"
+    },
+    {
+      "contentId": "2662855",
+      "name": "광교호수공원",
+      "region": "경기"
+    },
+    {
+      "contentId": "2745995",
+      "name": "행궁동 벽화마을",
+      "region": "경기"
+    },
+    {
+      "contentId": "128019",
+      "name": "남이섬",
+      "region": "강원"
+    },
+    {
+      "contentId": "125773",
+      "name": "낙산사",
+      "region": "강원"
+    },
+    {
+      "contentId": "125772",
+      "name": "월정사·월정사 전나무숲",
+      "region": "강원"
+    },
+    {
+      "contentId": "127671",
+      "name": "신흥사(설악산)",
+      "region": "강원"
+    },
+    {
+      "contentId": "125805",
+      "name": "설악산 울산바위",
+      "region": "강원"
+    },
+    {
+      "contentId": "125621",
+      "name": "설악산 대청봉",
+      "region": "강원"
+    },
+    {
+      "contentId": "128788",
+      "name": "설악산 케이블카",
+      "region": "강원"
+    },
+    {
+      "contentId": "125800",
+      "name": "강릉 선교장",
+      "region": "강원"
+    },
+    {
+      "contentId": "125790",
+      "name": "강릉 경포대",
+      "region": "강원"
+    },
+    {
+      "contentId": "2605193",
+      "name": "정동진역",
+      "region": "강원"
+    },
+    {
+      "contentId": "125807",
+      "name": "풍수원성당",
+      "region": "강원"
+    },
+    {
+      "contentId": "125906",
+      "name": "보은 법주사",
+      "region": "충북"
+    },
+    {
+      "contentId": "127677",
+      "name": "구인사(단양)",
+      "region": "충북"
+    },
+    {
+      "contentId": "1958101",
+      "name": "수안보온천 관광특구",
+      "region": "충북"
+    },
+    {
+      "contentId": "2606296",
+      "name": "청풍호반케이블카",
+      "region": "충북"
+    },
+    {
+      "contentId": "125896",
+      "name": "수덕사(예산)",
+      "region": "충남"
+    },
+    {
+      "contentId": "125891",
+      "name": "갑사",
+      "region": "충남"
+    },
+    {
+      "contentId": "125905",
+      "name": "관촉사(논산)",
+      "region": "충남"
+    },
+    {
+      "contentId": "128127",
+      "name": "아산 공세리성당",
+      "region": "충남"
+    },
+    {
+      "contentId": "125969",
+      "name": "솔뫼성지",
+      "region": "충남"
+    },
+    {
+      "contentId": "918805",
+      "name": "해미국제성지",
+      "region": "충남"
+    },
+    {
+      "contentId": "129790",
+      "name": "독립기념관",
+      "region": "충남"
+    },
+    {
+      "contentId": "125945",
+      "name": "현충사",
+      "region": "충남"
+    },
+    {
+      "contentId": "125856",
+      "name": "온양온천지구",
+      "region": "충남"
+    },
+    {
+      "contentId": "231931",
+      "name": "논산 명재고택",
+      "region": "충남"
+    },
+    {
+      "contentId": "2769773",
+      "name": "유관순열사생가",
+      "region": "충남"
+    },
+    {
+      "contentId": "126650",
+      "name": "부여 정림사지 오층석탑",
+      "region": "충남"
+    },
+    {
+      "contentId": "125858",
+      "name": "유성온천지구",
+      "region": "대전"
+    },
+    {
+      "contentId": "126339",
+      "name": "금산사(김제)",
+      "region": "전북"
+    },
+    {
+      "contentId": "126352",
+      "name": "내소사(부안)",
+      "region": "전북"
+    },
+    {
+      "contentId": "147548",
+      "name": "선운사(고창)",
+      "region": "전북"
+    },
+    {
+      "contentId": "128972",
+      "name": "마이산 탑사",
+      "region": "전북"
+    },
+    {
+      "contentId": "250331",
+      "name": "전주 전동성당",
+      "region": "전북"
+    },
+    {
+      "contentId": "126371",
+      "name": "송광사(순천)",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "127923",
+      "name": "화엄사",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "126373",
+      "name": "대흥사(해남)",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "126370",
+      "name": "미황사(해남)",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "126341",
+      "name": "백양사",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "127715",
+      "name": "향일암(여수)",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "126730",
+      "name": "순천만습지",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "126419",
+      "name": "다산초당",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "128994",
+      "name": "구례 운조루 고택",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "126374",
+      "name": "담양 소쇄원",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "250094",
+      "name": "담양 메타세쿼이아길",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "127869",
+      "name": "보성 대한다원",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "1997202",
+      "name": "여수 해상케이블카",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "2755010",
+      "name": "5·18민주화운동 기록관",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "126166",
+      "name": "경주 불국사",
+      "region": "경북"
+    },
+    {
+      "contentId": "126216",
+      "name": "경주 석굴암",
+      "region": "경북"
+    },
+    {
+      "contentId": "127669",
+      "name": "영주 부석사",
+      "region": "경북"
+    },
+    {
+      "contentId": "126155",
+      "name": "김천 직지사",
+      "region": "경북"
+    },
+    {
+      "contentId": "126200",
+      "name": "안동 도산서원",
+      "region": "경북"
+    },
+    {
+      "contentId": "126227",
+      "name": "안동 병산서원",
+      "region": "경북"
+    },
+    {
+      "contentId": "126201",
+      "name": "영주 소수서원",
+      "region": "경북"
+    },
+    {
+      "contentId": "126212",
+      "name": "경주 옥산서원",
+      "region": "경북"
+    },
+    {
+      "contentId": "126207",
+      "name": "경주 첨성대",
+      "region": "경북"
+    },
+    {
+      "contentId": "128704",
+      "name": "경주 남산",
+      "region": "경북"
+    },
+    {
+      "contentId": "2614343",
+      "name": "경주 최부자댁",
+      "region": "경북"
+    },
+    {
+      "contentId": "126160",
+      "name": "동화사",
+      "region": "대구"
+    },
+    {
+      "contentId": "1115613",
+      "name": "수성못 유원지",
+      "region": "대구"
+    },
+    {
+      "contentId": "126848",
+      "name": "해동용궁사",
+      "region": "부산"
+    },
+    {
+      "contentId": "126148",
+      "name": "범어사",
+      "region": "부산"
+    },
+    {
+      "contentId": "1997221",
+      "name": "감천문화마을",
+      "region": "부산"
+    },
+    {
+      "contentId": "2684712",
+      "name": "흰여울문화마을",
+      "region": "부산"
+    },
+    {
+      "contentId": "126121",
+      "name": "용두산공원",
+      "region": "부산"
+    },
+    {
+      "contentId": "2663341",
+      "name": "부산시민공원",
+      "region": "부산"
+    },
+    {
+      "contentId": "126674",
+      "name": "해운대 달맞이길",
+      "region": "부산"
+    },
+    {
+      "contentId": "2504464",
+      "name": "송도해상케이블카",
+      "region": "부산"
+    },
+    {
+      "contentId": "126175",
+      "name": "합천 해인사",
+      "region": "경남"
+    },
+    {
+      "contentId": "126186",
+      "name": "양산 통도사",
+      "region": "경남"
+    },
+    {
+      "contentId": "128146",
+      "name": "하동 쌍계사",
+      "region": "경남"
+    },
+    {
+      "contentId": "126149",
+      "name": "남해 금산 보리암",
+      "region": "경남"
+    },
+    {
+      "contentId": "250411",
+      "name": "지리산 천왕봉",
+      "region": "경남"
+    },
+    {
+      "contentId": "127938",
+      "name": "거제도 포로수용소 유적공원",
+      "region": "경남"
+    },
+    {
+      "contentId": "533874",
+      "name": "통영케이블카",
+      "region": "경남"
+    },
+    {
+      "contentId": "753306",
+      "name": "통영 동피랑마을",
+      "region": "경남"
+    },
+    {
+      "contentId": "127635",
+      "name": "한라산",
+      "region": "제주"
+    },
+    {
+      "contentId": "126435",
+      "name": "성산일출봉",
+      "region": "제주"
+    },
+    {
+      "contentId": "126474",
+      "name": "산굼부리",
+      "region": "제주"
+    },
+    {
+      "contentId": "572973",
+      "name": "새별오름",
+      "region": "제주"
+    },
+    {
+      "contentId": "572960",
+      "name": "용눈이오름",
+      "region": "제주"
+    },
+    {
+      "contentId": "2660802",
+      "name": "오설록 티뮤지엄",
+      "region": "제주"
+    },
+    {
+      "contentId": "126535",
+      "name": "남산서울타워",
+      "region": "서울"
+    },
+    {
+      "contentId": "128918",
+      "name": "양평 두물머리",
+      "region": "경기"
+    },
+    {
+      "contentId": "125913",
+      "name": "도담삼봉",
+      "region": "충북"
+    },
+    {
+      "contentId": "2605528",
+      "name": "경암동 철길마을",
+      "region": "전북"
+    },
+    {
+      "contentId": "126397",
+      "name": "광한루원",
+      "region": "전북"
+    },
+    {
+      "contentId": "128578",
+      "name": "섬진강기차마을",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "126223",
+      "name": "주산지(청송 국가지질공원)",
+      "region": "경북"
+    },
+    {
+      "contentId": "126230",
+      "name": "경주 보문관광단지",
+      "region": "경북"
+    },
+    {
+      "contentId": "126861",
+      "name": "상림공원",
+      "region": "경남"
+    },
+    {
+      "contentId": "126737",
+      "name": "창녕 우포늪",
+      "region": "경남"
+    },
+    {
+      "contentId": "127664",
+      "name": "최참판댁",
+      "region": "경남"
+    },
+    {
+      "contentId": "126206",
+      "name": "밀양 영남루",
+      "region": "경남"
+    },
+    {
+      "contentId": "129479",
+      "name": "바람의 언덕",
+      "region": "경남"
+    },
+    {
+      "contentId": "264311",
+      "name": "명동",
+      "region": "서울"
+    },
+    {
+      "contentId": "2783363",
+      "name": "북한산 백운대(우이동)",
+      "region": "서울"
+    },
+    {
+      "contentId": "604009",
+      "name": "쁘띠프랑스",
+      "region": "경기"
+    },
+    {
+      "contentId": "2724661",
+      "name": "파주임진각평화곤돌라",
+      "region": "경기"
+    },
+    {
+      "contentId": "125523",
+      "name": "포천 산정호수",
+      "region": "경기"
+    },
+    {
+      "contentId": "127548",
+      "name": "파주 임진각(평화누리공원)",
+      "region": "경기"
+    },
+    {
+      "contentId": "125767",
+      "name": "백담사",
+      "region": "강원"
+    },
+    {
+      "contentId": "250359",
+      "name": "비선대",
+      "region": "강원"
+    },
+    {
+      "contentId": "2640123",
+      "name": "삼양라운드힐",
+      "region": "강원"
+    },
+    {
+      "contentId": "1625166",
+      "name": "주문진항",
+      "region": "강원"
+    },
+    {
+      "contentId": "1949976",
+      "name": "대관령 하늘목장",
+      "region": "강원"
+    },
+    {
+      "contentId": "126603",
+      "name": "두타연 (강원평화지역 국가지질공원)",
+      "region": "강원"
+    },
+    {
+      "contentId": "126004",
+      "name": "청풍문화유산단지",
+      "region": "충북"
+    },
+    {
+      "contentId": "2604656",
+      "name": "단양강 잔도",
+      "region": "충북"
+    },
+    {
+      "contentId": "127794",
+      "name": "낙화암",
+      "region": "충남"
+    },
+    {
+      "contentId": "1103949",
+      "name": "백제문화단지",
+      "region": "충남"
+    },
+    {
+      "contentId": "125984",
+      "name": "서동공원과 궁남지",
+      "region": "충남"
+    },
+    {
+      "contentId": "125880",
+      "name": "간월암(서산)",
+      "region": "충남"
+    },
+    {
+      "contentId": "129663",
+      "name": "안면암(태안)",
+      "region": "충남"
+    },
+    {
+      "contentId": "126320",
+      "name": "덕진공원",
+      "region": "전북"
+    },
+    {
+      "contentId": "126236",
+      "name": "선운산 (전북 서해안 국가지질공원)",
+      "region": "전북"
+    },
+    {
+      "contentId": "2743326",
+      "name": "변산해안도로 (부안변산해안도로)",
+      "region": "전북"
+    },
+    {
+      "contentId": "126343",
+      "name": "내장사(정읍)",
+      "region": "전북"
+    },
+    {
+      "contentId": "129024",
+      "name": "땅끝마을",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "126257",
+      "name": "유달산",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "126669",
+      "name": "광양 매화마을",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "2469439",
+      "name": "순천 드라마촬영장",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "126375",
+      "name": "진도 운림산방",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "126417",
+      "name": "해남윤씨 녹우당 일원",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "127190",
+      "name": "화순 고인돌군 유적 [유네스코 세계유산]",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "126369",
+      "name": "선암사 [유네스코 세계유산]",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "126349",
+      "name": "불갑사(영광)",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "317559",
+      "name": "사성암(구례)",
+      "region": "전남광주"
+    },
+    {
+      "contentId": "2610501",
+      "name": "구룡포항",
+      "region": "경북"
+    },
+    {
+      "contentId": "2603509",
+      "name": "월정교",
+      "region": "경북"
+    },
+    {
+      "contentId": "988459",
+      "name": "강구항 대게거리",
+      "region": "경북"
+    },
+    {
+      "contentId": "126114",
+      "name": "덕구온천 스파월드",
+      "region": "경북"
+    },
+    {
+      "contentId": "2660803",
+      "name": "청도 와인터널",
+      "region": "경북"
+    },
+    {
+      "contentId": "126074",
+      "name": "불영계곡 (경북 동해안 국가지질공원)",
+      "region": "경북"
+    },
+    {
+      "contentId": "126158",
+      "name": "봉정사 [유네스코 세계유산]",
+      "region": "경북"
+    },
+    {
+      "contentId": "127921",
+      "name": "불영사(울진)",
+      "region": "경북"
+    },
+    {
+      "contentId": "1626349",
+      "name": "팔공산 케이블카",
+      "region": "대구"
+    },
+    {
+      "contentId": "127515",
+      "name": "대왕암공원",
+      "region": "울산"
+    },
+    {
+      "contentId": "2617724",
+      "name": "마린시티",
+      "region": "부산"
+    },
+    {
+      "contentId": "1277679",
+      "name": "부산타워",
+      "region": "부산"
+    },
+    {
+      "contentId": "129602",
+      "name": "청사포",
+      "region": "부산"
+    },
+    {
+      "contentId": "1018702",
+      "name": "국제시장 먹자골목",
+      "region": "부산"
+    },
+    {
+      "contentId": "2822343",
+      "name": "해운대 그린레일웨이 (미포~송정 구간)",
+      "region": "부산"
+    },
+    {
+      "contentId": "2815810",
+      "name": "거제케이블카",
+      "region": "경남"
+    },
+    {
+      "contentId": "127778",
+      "name": "다랭이마을",
+      "region": "경남"
+    },
+    {
+      "contentId": "126631",
+      "name": "삼성궁",
+      "region": "경남"
+    },
+    {
+      "contentId": "2638512",
+      "name": "통영국제음악당",
+      "region": "경남"
+    },
+    {
+      "contentId": "2988949",
+      "name": "하동케이블카",
+      "region": "경남"
+    },
+    {
+      "contentId": "126118",
+      "name": "합천호",
+      "region": "경남"
+    },
+    {
+      "contentId": "127696",
+      "name": "거창 수승대",
+      "region": "경남"
+    },
+    {
+      "contentId": "126063",
+      "name": "밀양 얼음골",
+      "region": "경남"
+    },
+    {
+      "contentId": "128792",
+      "name": "여좌천(여좌천로망스다리)",
+      "region": "경남"
+    },
+    {
+      "contentId": "129699",
+      "name": "금오름",
+      "region": "제주"
+    },
+    {
+      "contentId": "572968",
+      "name": "따라비오름",
+      "region": "제주"
+    },
+    {
+      "contentId": "2731801",
+      "name": "백약이오름",
+      "region": "제주"
+    },
+    {
+      "contentId": "2714659",
+      "name": "보롬왓",
+      "region": "제주"
+    },
+    {
+      "contentId": "126672",
+      "name": "송악산",
+      "region": "제주"
+    },
+    {
+      "contentId": "129617",
+      "name": "쇠소깍",
+      "region": "제주"
+    },
+    {
+      "contentId": "1351320",
+      "name": "아부오름",
+      "region": "제주"
+    },
+    {
+      "contentId": "2791501",
+      "name": "애월해안도로",
+      "region": "제주"
+    },
+    {
+      "contentId": "2662743",
+      "name": "엉덩물계곡",
+      "region": "제주"
+    },
+    {
+      "contentId": "127745",
+      "name": "용연",
+      "region": "제주"
+    },
+    {
+      "contentId": "127492",
+      "name": "중문관광단지",
+      "region": "제주"
+    },
+    {
+      "contentId": "126455",
+      "name": "한림공원",
+      "region": "제주"
+    },
+    {
+      "contentId": "322836",
+      "name": "휴애리자연생활공원",
+      "region": "제주"
+    },
+    {
+      "contentId": "2931892",
+      "name": "빛의 벙커",
+      "region": "제주"
+    },
+    {
+      "contentId": "127744",
+      "name": "제주 삼성혈",
+      "region": "제주"
+    },
+    {
+      "contentId": "126469",
+      "name": "한라산 영실",
+      "region": "제주"
+    },
+    {
+      "contentId": "127861",
+      "name": "제주 서귀포 산방산",
+      "region": "제주"
+    },
+    {
+      "contentId": "577461",
+      "name": "다랑쉬오름(월랑봉)",
+      "region": "제주"
+    },
+    {
+      "contentId": "126470",
+      "name": "외돌개(제주)",
+      "region": "제주"
+    }
+  ]
+}

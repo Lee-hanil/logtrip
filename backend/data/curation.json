@@ -1,0 +1,8 @@
+{
+  "description": "대표 명소 선별 설정. 관광지·문화시설만 대상(축제는 개수 제한 없음). 등급은 data/place-grades.json, 필수 명소는 data/featured-places.json(항상 포함). 바꾼 뒤 npm run places:curate (-- --dry-run으로 먼저 확인)",
+  "target": 2000,
+  "minPerRegion": 30,
+  "maxSigunguShare": 0.25,
+  "fillGrades": ["S", "A", "B"],
+  "defaultGrade": "C"
+}

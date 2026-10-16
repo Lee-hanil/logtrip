@@ -1,0 +1,18 @@
+[
+  { "code": "11", "shortName": "서울", "center": { "lat": 37.5665, "lng": 126.978 }, "level": 8 },
+  { "code": "28", "shortName": "인천", "center": { "lat": 37.456, "lng": 126.705 }, "level": 9 },
+  { "code": "41", "shortName": "경기", "center": { "lat": 37.41, "lng": 127.25 }, "level": 10 },
+  { "code": "51", "shortName": "강원", "center": { "lat": 37.8, "lng": 128.3 }, "level": 11 },
+  { "code": "43", "shortName": "충북", "center": { "lat": 36.8, "lng": 127.7 }, "level": 10 },
+  { "code": "44", "shortName": "충남", "center": { "lat": 36.5, "lng": 126.8 }, "level": 10 },
+  { "code": "30", "shortName": "대전", "center": { "lat": 36.35, "lng": 127.385 }, "level": 8 },
+  { "code": "36110", "shortName": "세종", "center": { "lat": 36.56, "lng": 127.26 }, "level": 8 },
+  { "code": "52", "shortName": "전북", "center": { "lat": 35.72, "lng": 127.15 }, "level": 10 },
+  { "code": "12", "shortName": "전남광주", "center": { "lat": 34.95, "lng": 126.9 }, "level": 11 },
+  { "code": "47", "shortName": "경북", "center": { "lat": 36.4, "lng": 128.9 }, "level": 11 },
+  { "code": "27", "shortName": "대구", "center": { "lat": 35.87, "lng": 128.6 }, "level": 8 },
+  { "code": "31", "shortName": "울산", "center": { "lat": 35.54, "lng": 129.31 }, "level": 8 },
+  { "code": "26", "shortName": "부산", "center": { "lat": 35.17, "lng": 129.07 }, "level": 8 },
+  { "code": "48", "shortName": "경남", "center": { "lat": 35.3, "lng": 128.25 }, "level": 10 },
+  { "code": "50", "shortName": "제주", "center": { "lat": 33.38, "lng": 126.55 }, "level": 10 }
+]

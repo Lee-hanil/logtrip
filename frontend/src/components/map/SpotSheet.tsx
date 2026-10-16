@@ -3,21 +3,52 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, ChevronLeft } from "lucide-react";
-import { RegionTag } from "@/components/RegionTag";
 import { SpotCard, SpotRow, formatDistance, type SpotView } from "@/components/map/SpotCard";
+import { FestivalBadge, formatFestivalPeriod } from "@/components/map/FestivalBadge";
+import { GenreTag, placeArea } from "@/components/map/GenreTag";
 
 export type SheetSnap = "collapsed" | "middle" | "expanded";
 
 // 시트가 보이는 높이(px). 펼침은 지도 영역 높이의 85%.
 export const SHEET_COLLAPSED_H = 76;
 const SHEET_MIDDLE_H = 236;
-const SHEET_DETAIL_H = 340;
+const SHEET_DETAIL_H = 364; // 축제 기간 한 줄까지
 const EXPANDED_RATIO = 0.85;
 
 export function getSheetHeights(containerHeight: number, hasDetail: boolean) {
   const middle = hasDetail ? SHEET_DETAIL_H : SHEET_MIDDLE_H;
   const expanded = Math.max(middle + 40, Math.round(containerHeight * EXPANDED_RATIO));
   return { collapsed: SHEET_COLLAPSED_H, middle, expanded };
+}
+
+// 축제는 기간 안에서만 도장을 받을 수 있음 (서버도 같은 기준으로 막음)
+function CheckInButton({ spot }: { spot: SpotView }) {
+  const festival = spot.loc.festival;
+  const closedText =
+    festival?.state === "upcoming"
+      ? `D-${festival.daysUntilStart}부터 도장을 받을 수 있어요`
+      : festival?.state === "ended"
+        ? "끝난 축제예요"
+        : null;
+  if (closedText) {
+    return (
+      <button
+        type="button"
+        disabled
+        className="block w-full py-4 rounded-btn bg-line text-muted text-center text-base font-extrabold"
+      >
+        {closedText}
+      </button>
+    );
+  }
+  return (
+    <Link
+      href={`/check-in/${spot.loc.id}`}
+      className="block w-full py-4 rounded-btn bg-point text-white text-center text-base font-extrabold"
+    >
+      도장 찍기
+    </Link>
+  );
 }
 
 function prefersReducedMotion() {
@@ -38,8 +69,7 @@ export function SpotSheet({
   emptyText,
   selectedId,
   detail,
-  isConnected,
-  checkInHref,
+  isLoggedIn,
   scrollRequest,
   onFocusSpot,
   onOpenDetail,
@@ -53,8 +83,8 @@ export function SpotSheet({
   emptyText: string;
   selectedId: number | null;
   detail: SpotView | null;
-  isConnected: boolean;
-  checkInHref: (id: number) => string;
+  // 로그인했으면 "도장 찍기"와 내 도장 여부, 아니면 "로그인하고 도장 모으기"
+  isLoggedIn: boolean;
   // 마커를 눌렀을 때 부모가 보내는 "이 카드로 스크롤" 요청 (nonce가 바뀌면 실행)
   scrollRequest: { id: number; nonce: number } | null;
   // 카드를 넘겨 가운데 온 명소
@@ -217,12 +247,21 @@ export function SpotSheet({
           {detail ? (
             <div className="px-5 pb-5 space-y-4">
               <div className="space-y-2">
-                <RegionTag region={detail.loc.region} />
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <GenreTag genre={detail.loc.genre} />
+                  {detail.loc.festival && <FestivalBadge festival={detail.loc.festival} />}
+                  <span className="text-xs text-muted truncate">{placeArea(detail.loc)}</span>
+                </span>
                 <h2 className="text-2xl font-extrabold text-ink leading-tight">{detail.loc.name}</h2>
-                <p className="text-sm text-muted leading-relaxed line-clamp-2">{detail.loc.description}</p>
+                {detail.loc.festival && (
+                  <p className="text-sm font-semibold text-ink tabular-nums">{formatFestivalPeriod(detail.loc.festival)}</p>
+                )}
+                {detail.loc.address && (
+                  <p className="text-sm text-muted leading-relaxed line-clamp-2">{detail.loc.address}</p>
+                )}
               </div>
-              <div className="flex items-center justify-between text-sm">
-                {isConnected ? (
+              <div className="flex items-center justify-between text-sm min-h-5">
+                {isLoggedIn ? (
                   detail.visited ? (
                     <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
                       <Check className="w-4 h-4" strokeWidth={3} aria-hidden="true" />
@@ -232,18 +271,22 @@ export function SpotSheet({
                     <span className="text-muted">아직 안 가봤어요</span>
                   )
                 ) : (
-                  <span className="text-muted">지갑을 연결하면 방문 여부가 보여요</span>
+                  <span />
                 )}
                 {detail.distance !== null && (
                   <span className="text-muted tabular-nums">여기서 {formatDistance(detail.distance)}</span>
                 )}
               </div>
-              <Link
-                href={checkInHref(detail.loc.id)}
-                className="block w-full py-4 rounded-btn bg-point text-white text-center text-base font-extrabold"
-              >
-                도장 찍기
-              </Link>
+              {isLoggedIn ? (
+                <CheckInButton spot={detail} />
+              ) : (
+                <Link
+                  href="/login"
+                  className="block w-full py-4 rounded-btn bg-point text-white text-center text-base font-extrabold"
+                >
+                  로그인하고 도장 모으기
+                </Link>
+              )}
             </div>
           ) : spots.length === 0 ? (
             <p className="px-5 text-sm text-muted">{emptyText}</p>
@@ -254,7 +297,7 @@ export function SpotSheet({
                   <SpotRow
                     spot={spot}
                     selected={spot.loc.id === selectedId}
-                    isConnected={isConnected}
+                    isLoggedIn={isLoggedIn}
                     onOpen={() => onOpenDetail(spot.loc.id)}
                   />
                 </li>
@@ -271,7 +314,7 @@ export function SpotSheet({
                   key={spot.loc.id}
                   spot={spot}
                   selected={spot.loc.id === selectedId}
-                  isConnected={isConnected}
+                  isLoggedIn={isLoggedIn}
                   onOpen={() => onOpenDetail(spot.loc.id)}
                 />
               ))}

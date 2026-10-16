@@ -1,8 +1,10 @@
 // 지도용 스티커 핀 이미지(SVG data URL)와 클러스터 스타일.
 // kakao.maps.MarkerClusterer는 공식적으로 kakao.maps.Marker만 받으므로
-// 핀 모양을 Marker 이미지로 그립니다. 색은 theme/regions.ts의 지역색.
+// 핀 모양을 Marker 이미지로 그립니다. 색은 theme/genres.ts의 장르색 (축제는 레몬).
+// 시·도·구를 고르면 화면 안이 다 같은 지역이라, 지역색 대신 장르색으로 구분합니다.
 
-import { getRegionColor } from "@/theme/regions";
+import { getGenreColor } from "@/theme/genres";
+import { type Genre } from "@/types";
 import { getPinGeometry } from "@/utils/pinGeometry";
 
 const INK = "#14193A";
@@ -22,17 +24,19 @@ export interface PinMarker {
 }
 
 /**
- * 글자 없는 물방울 모양 스티커 핀.
- * 방문한 곳: 지역색 채움 + 흰 테두리 + 체크
- * 안 가본 곳: 연한 지역색 + 흰 테두리 + 안쪽 지역색 점선 링
- * 선택된 곳: 조금 크게 + 지역색 반투명 후광 (튀는 모션 없음)
- * scale: 지역을 골랐을 때 그 지역 핀을 키우는 배율 (REGION_PIN_SCALE)
+ * 글자 없는 물방울 모양 스티커 핀. 몸통은 장르색으로 채워 멀리서도 장르가 보이게 함.
+ * 방문한 곳: 장르색 + 흰 테두리 + 체크
+ * 안 가본 곳: 장르색 + 흰 테두리 + 안쪽 점선 링
+ * 축제: 레몬 + 흰 테두리 + 안쪽 잉크 반짝임 (방문하면 체크)
+ * 선택된 곳: 조금 크게 + 장르색 반투명 후광 (튀는 모션 없음)
+ * scale: 시·도를 골랐을 때 핀을 키우는 배율 (REGION_PIN_SCALE)
  */
 export function getPinMarker(
-  loc: { id: number; region?: string },
+  loc: { id: number; genre: Genre | null },
   { visited, selected, scale = 1 }: { visited: boolean; selected: boolean; scale?: number }
 ): PinMarker {
-  const color = getRegionColor(loc.region);
+  const color = getGenreColor(loc.genre);
+  const festival = loc.genre === "festival";
   const { r, width, height, cx, cy, tipY } = getPinGeometry(selected, scale);
 
   const pinPath = (dy = 0) =>
@@ -47,12 +51,20 @@ export function getPinMarker(
 
   const shadow = `<path d="${pinPath(1.5)}" fill="${INK}" fill-opacity="0.16"/>`;
 
-  const body = `<path d="${pinPath()}" fill="${visited ? color.fill : color.tint}" stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round"/>`;
+  const body = `<path d="${pinPath()}" fill="${color.fill}" stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round"/>`;
 
-  const mark = visited
+  // 네 갈래 반짝임 (축제)
+  const s = r * 0.5;
+  const sparkle =
+    `<path d="M ${cx} ${cy - s} Q ${cx} ${cy} ${cx + s} ${cy} Q ${cx} ${cy} ${cx} ${cy + s} Q ${cx} ${cy} ${cx - s} ${cy} Q ${cx} ${cy} ${cx} ${cy - s} Z" ` +
+    `fill="${color.on}"/>`;
+
+  const mark = festival && !visited
+    ? sparkle
+    : visited
     ? `<path d="M ${cx - r * 0.42} ${cy + r * 0.02} L ${cx - r * 0.1} ${cy + r * 0.34} L ${cx + r * 0.45} ${cy - r * 0.3}" ` +
       `fill="none" stroke="${color.on}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`
-    : `<circle cx="${cx}" cy="${cy}" r="${r - 4.5}" fill="none" stroke="${color.fill}" stroke-width="2" stroke-dasharray="3 2.4"/>`;
+    : `<circle cx="${cx}" cy="${cy}" r="${r - 4.5}" fill="none" stroke="${color.on}" stroke-width="2" stroke-dasharray="3 2.4" stroke-opacity="0.85"/>`;
 
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +

@@ -1,9 +1,10 @@
 "use client";
 
 import { Check } from "lucide-react";
-import { type LocationItem } from "@/types";
-import { RegionTag } from "@/components/RegionTag";
-import { getRegionColor } from "@/theme/regions";
+import { type PlaceItem } from "@/types";
+import { FestivalBadge } from "@/components/map/FestivalBadge";
+import { GenreTag, placeArea } from "@/components/map/GenreTag";
+import { getGenreColor } from "@/theme/genres";
 
 // 350m, 1.2km, 34km
 export function formatDistance(meters: number): string {
@@ -13,13 +14,15 @@ export function formatDistance(meters: number): string {
 }
 
 export interface SpotView {
-  loc: LocationItem;
+  loc: PlaceItem;
   visited: boolean;
   distance: number | null; // m, 내 위치가 없으면 null
 }
 
-function VisitState({ visited, isConnected }: { visited: boolean; isConnected: boolean }) {
-  if (!isConnected) return null;
+// 로그인했을 때만 내 도장 여부를 보여줌
+function VisitState({ spot, isLoggedIn }: { spot: SpotView; isLoggedIn: boolean }) {
+  if (!isLoggedIn) return null;
+  const { visited } = spot;
   return visited ? (
     <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink">
       <Check className="w-3.5 h-3.5" strokeWidth={3} aria-hidden="true" />
@@ -34,15 +37,15 @@ function VisitState({ visited, isConnected }: { visited: boolean; isConnected: b
 export function SpotCard({
   spot,
   selected,
-  isConnected,
+  isLoggedIn,
   onOpen,
 }: {
   spot: SpotView;
   selected: boolean;
-  isConnected: boolean;
+  isLoggedIn: boolean;
   onOpen: () => void;
 }) {
-  const color = getRegionColor(spot.loc.region);
+  const color = getGenreColor(spot.loc.genre);
   return (
     <button
       type="button"
@@ -55,11 +58,15 @@ export function SpotCard({
       }}
     >
       <div className="space-y-1.5">
-        <RegionTag region={spot.loc.region} />
+        <span className="flex items-center gap-1.5 min-w-0">
+          <GenreTag genre={spot.loc.genre} />
+          {spot.loc.festival && <FestivalBadge festival={spot.loc.festival} />}
+          <span className="text-[11px] text-muted truncate">{placeArea(spot.loc)}</span>
+        </span>
         <p className="text-lg font-extrabold text-ink leading-snug line-clamp-2">{spot.loc.name}</p>
       </div>
       <div className="flex items-center justify-between gap-2">
-        <VisitState visited={spot.visited} isConnected={isConnected} />
+        <VisitState spot={spot} isLoggedIn={isLoggedIn} />
         {spot.distance !== null && (
           <span className="text-xs text-muted tabular-nums ml-auto">{formatDistance(spot.distance)}</span>
         )}
@@ -68,34 +75,50 @@ export function SpotCard({
   );
 }
 
-/** 시트 펼침 단계의 세로 목록 한 줄 */
+// 목록 한 줄의 작은 대표 사진. 사진이 없으면 장르색 연한 칸
+function Thumb({ loc }: { loc: SpotView["loc"] }) {
+  const src = loc.thumbnailUrl ?? loc.imageUrl;
+  const color = getGenreColor(loc.genre);
+  if (!src) {
+    return <span className="shrink-0 w-12 h-12 rounded-xl border border-line" style={{ backgroundColor: color.tint }} aria-hidden="true" />;
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- TourAPI 썸네일, 목록이 길어 lazy만
+    <img src={src} alt="" loading="lazy" decoding="async" className="shrink-0 w-12 h-12 rounded-xl border border-line object-cover bg-bg" />
+  );
+}
+
+/** 시트 펼침 단계의 세로 목록 한 줄: 작은 사진, 이름, 장르, 지역 */
 export function SpotRow({
   spot,
   selected,
-  isConnected,
+  isLoggedIn,
   onOpen,
 }: {
   spot: SpotView;
   selected: boolean;
-  isConnected: boolean;
+  isLoggedIn: boolean;
   onOpen: () => void;
 }) {
-  const color = getRegionColor(spot.loc.region);
+  const color = getGenreColor(spot.loc.genre);
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="w-full text-left flex items-center gap-3 px-4 py-3.5 rounded-btn"
+      className="w-full text-left flex items-center gap-3 px-3 py-2.5 rounded-btn"
       style={{ backgroundColor: selected ? color.tint : undefined }}
     >
-      <span
-        className="shrink-0 w-3 h-3 rounded-full border-2 border-white"
-        style={{ backgroundColor: color.fill, boxShadow: `0 0 0 1px ${color.fill}` }}
-        aria-hidden="true"
-      />
-      <span className="flex-1 min-w-0 space-y-0.5">
-        <span className="block text-base font-extrabold text-ink truncate">{spot.loc.name}</span>
-        <VisitState visited={spot.visited} isConnected={isConnected} />
+      <Thumb loc={spot.loc} />
+      <span className="flex-1 min-w-0 space-y-1">
+        <span className="flex items-center gap-1.5 min-w-0">
+          <span className="text-base font-extrabold text-ink truncate">{spot.loc.name}</span>
+          {spot.loc.festival && <FestivalBadge festival={spot.loc.festival} />}
+        </span>
+        <span className="flex items-center gap-1.5 min-w-0">
+          <GenreTag genre={spot.loc.genre} />
+          <span className="text-xs text-muted truncate">{placeArea(spot.loc)}</span>
+          <VisitState spot={spot} isLoggedIn={isLoggedIn} />
+        </span>
       </span>
       {spot.distance !== null && (
         <span className="shrink-0 text-xs text-muted tabular-nums">{formatDistance(spot.distance)}</span>
