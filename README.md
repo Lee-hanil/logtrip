@@ -1,367 +1,417 @@
-# LogTrip v2 — GPS 인증 기반 온체인 여행 여권
+# LogTrip v3 — 지역 색 스티커북 여행 여권
 
-> 이 문서는 v2(git 태그 `v2.0`) 기준입니다. v3 설계는 [docs/v3-design.md](docs/v3-design.md)를 보세요.
+> 명소에 가서 앱 카메라로 찍으면 **도장**이 쌓이고, 사진이 통과하면 **발자국**을 받아 제휴 가게 **쿠폰**으로 바꾸는 여행 앱입니다.
 
-명소에 실제로 가서 GPS 인증을 통과해야 도장을 받는 여행 여권입니다. 도장은 Ethereum Sepolia의 `TravelLog` 컨트랙트에 지갑별로 기록되고, 지역 마스터 판정도 컨트랙트가 합니다.
+- **도장은 영구 소장.** 도장은 DB에 기록되고 쿠폰을 받아도 사라지지 않습니다. 여권과 배지는 도장으로만 채워집니다.
+- **발자국은 쿠폰 재료.** 사진 인증을 통과한 체크인만 발자국 1개를 받고, 발자국을 써서 쿠폰을 받습니다. 잔액은 append-only 원장의 합계입니다.
+- **블록체인은 쿠폰과 도장 증명에만.** 돈의 가치가 있는 쿠폰은 ERC-1155(`LogTripCoupon`)로, 도장은 하루 한 번 머클 루트(`StampAnchor`)로만 Base Sepolia에 올립니다. 로그인은 카카오·구글, 지갑은 서버가 만들어 보관하고, 가스비는 운영자가 냅니다. 사용자는 지갑도 가스비도 몰라도 됩니다.
 
-- 개발 기간: 2026.9.25 ~ 10.18
-- 네트워크: Ethereum Sepolia 테스트넷
-- 명소 44곳, 지역 11곳(지역마다 4곳), 제휴 업체 11곳 (`backend/data/`)
+기능 설계의 기준 문서는 [docs/v3-design.md](docs/v3-design.md)입니다. 수치의 출처는 [docs/presentation-facts.md](docs/presentation-facts.md)(2026-10-16 기준)입니다.
 
 ---
 
-## 1. 핵심 아이디어
-
-- **가 본 곳만 도장.** 백엔드가 현재 위치와 명소 사이 거리를 Haversine 공식으로 계산하고, 명소별 허용 반경(100~300m) 안에 있을 때만 서명을 발급합니다. 컨트랙트는 이 서명이 있어야 방문을 기록합니다.
-- **도장은 지갑에 영구 보관.** 방문 기록은 `TravelLog`의 `mapping(address => Visit[])`에 저장됩니다. 서비스 서버가 없어져도 지갑 주소만 있으면 누구나 `getVisits`로 조회할 수 있습니다.
-- **지역 마스터는 컨트랙트가 판정.** 명소 등록 정보(지역별 비트마스크)와 사용자 방문 비트맵이 컨트랙트에 있어서, 지역 진행도(`getRegionProgress`)와 마스터 여부(`isRegionMaster`)를 프론트가 계산하지 않고 컨트랙트에서 그대로 읽습니다.
-- **피드 공유는 선택.** 체크인할 때 "피드에 공유하기"를 켜거나 끌 수 있습니다(기본 켜짐). 끄면 장소 피드에 보이지 않을 뿐, 온체인 기록은 공개라서 누구나 조회할 수 있습니다. 앱 화면에도 이 점을 안내합니다.
-- **NFT를 쓰지 않은 이유.** 도장은 사고팔거나 옮기는 자산이 아니라 "내가 그곳에 갔다"는 기록입니다. 거래가 목적이 아니므로 ERC-721/SBT 같은 토큰 표준 없이 방문 기록을 컨트랙트에 직접 구조체로 저장합니다. 토큰이 없으니 전송·판매로 남의 방문 기록을 갖는 일도 없습니다.
-
-## 2. 주요 기능
+## 1. 주요 기능
 
 | 기능 | 화면 | 내용 |
 |---|---|---|
-| 지도와 지역 칩 | `/` | Kakao 지도 전체 화면. 지역 색 스티커 핀, 줌아웃 시 클러스터링, 상단 지역 칩으로 지역 선택(선택 지역 명소만 표시하고 화면에 맞춰 이동), 하단 시트(접힘/카드/목록 3단)에서 명소 카드와 상세 |
-| 체크인 | `/check-in/[id]` | GPS 위치 확인 → (사진을 골랐으면) 사진 업로드 → 백엔드 서명 발급 → 지갑으로 `recordVisit` 전송. 한 줄 기록은 필수, 사진은 선택, 피드 공유 여부 선택 |
-| 디지털 여권 | `/passport` | 명소별 도장(재방문은 "×N"), 지역별 진행도와 지역 마스터 뱃지(컨트랙트 값), 마스터 뱃지 3개를 모으면 전국 일주 뱃지, 기록별 Etherscan 트랜잭션 링크 |
-| 장소별 피드 | `/feed/[id]` | 지갑 없이도 누구나 볼 수 있는 명소별 방문 후기. `VisitRecorded` 이벤트 중 `shared=true`인 기록만 표시. 후기를 남기는 방법은 GPS 인증을 통과한 체크인뿐이며 별도 게시 기능은 없음 |
-| 제휴 혜택 | `/benefits`, `/benefits/[partnerId]` | 연결된 명소를 방문한 지갑이 메시지에 서명하면, 백엔드가 서명과 온체인 `hasVisited`를 확인하고 6자리 코드(10분 유효)를 발급. 지갑·업체별로 한국 시간 하루 1회 |
+| 지도 | `/` | 한국관광공사 TourAPI에서 수집한 장소 14,757곳 중 **대표 명소 1,807곳**과 진행 중·30일 안에 시작하는 축제. 장르 칩 6개(역사·문화유산, 자연·공원, 전시·공연, 체험·테마, 랜드마크·거리, 축제, 여러 개 선택)와 지역 2단계(시·도 → 시·군·구) 필터. 필터는 URL에 남음. 장르 색 핀, 클러스터링, 3단 바텀 시트 목록 |
+| 체크인 | `/check-in/[id]` | GPS 반경(관광지 200m, 축제 500m) → `getUserMedia` 앱 카메라 촬영(앨범 업로드 없음) → 메모·피드 공유. 서버가 중복 사진(sha256, dHash)을 검사하고 **CLIP** 유사도(기준 사진과 코사인 0.7 이상)와 화면 재촬영 의심 점수(0.6 미만)로 판정. 판정이 낮으면 "다시 찍기"를 최대 2번 권하고, "도장만 받기"도 가능. 분석이 실패하면 발자국은 지급 대기로 두고 자동으로 다시 검사 |
+| 여권·배지 | `/passport` | 장소별 스티커(재방문 ×N), 발자국 잔액·내역, 단계형 배지(시·도 첫발 / 탐험가 / 마스터, 시·군·구 마스터, 전국 일주). 첫 도장에 환영 발자국 +2, 하루 발자국 상한 6개 |
+| 쿠폰 | `/coupons/shop`, `/coupons` | 등급별 발자국(LIGHT 3, MEAL 6, STAY 10, SPECIAL은 지역 마스터 조건)으로 **받기**, 같은 등급의 다른 가게 쿠폰으로 **바꾸기**, 60초 일회용 QR로 **사용**(가게가 스캔하면 바로 "사용 완료"가 뜨고, 소각은 뒤에서 처리) |
+| 가게·운영자 | `/merchant/*`, `/admin/*` | 가게 등록 신청 → 운영자 승인 → 캠페인 개설과 승인(온체인 토큰 ID 생성), QR 스캔과 사용 내역. 운영자는 사진 인증 기록(보기 전용), 소각 확인, 도장 고정 기록을 봄 |
+| 도장 증명 | 여권 시트 "블록체인 증명" | 하루 도장을 머클 트리로 묶어 루트를 `StampAnchor`에 고정. 도장마다 증명(proof)을 보여 주고, "검증하기"로 컨트랙트 `verify`를 호출 |
+| 피드 | `/feed/[id]` | 공유를 켠 도장만 장소별로 공개(닉네임, 메모, 사진). 지갑 주소는 보이지 않음 |
 
-## 3. 아키텍처
-
-| 구성 요소 | 역할 |
-|---|---|
-| 프론트엔드 (`frontend/`, Next.js) | 지도·체크인·여권·피드·혜택 화면. MetaMask(injected)로 Sepolia 트랜잭션 전송, 컨트랙트 조회, `VisitRecorded` 이벤트 조회 |
-| 백엔드 (`backend/`, Express, 포트 4000) | 명소·지역·제휴 데이터 제공, GPS 거리 검증과 방문 서명 발급, 사진 업로드 중계, 혜택 검증. 온체인 쓰기는 하지 않음 |
-| 컨트랙트 (`contracts/`, `TravelLog.sol`) | 서명 검증 후 방문 기록 저장, nonce 재사용 방지, 지역 진행도·마스터 판정 |
-| IPFS (Pinata) | 체크인 사진 저장. 백엔드가 public IPFS에 올리고 CID만 돌려주며, 온체인에는 CID 문자열만 기록 |
-| Kakao Map | 지도 렌더링, 마커 클러스터링(`libraries=clusterer`). `NEXT_PUBLIC_KAKAO_KEY`가 있을 때만 SDK 로드 |
+## 2. 아키텍처
 
 ```mermaid
 flowchart LR
-  U[사용자 브라우저<br/>+ MetaMask] -->|GET /locations, /regions| B[백엔드<br/>Express]
-  U -->|POST /upload 사진| B
-  B -->|public 업로드| I[(IPFS<br/>Pinata)]
-  U -->|POST /verify-visit| B
-  U -->|recordVisit 트랜잭션| C[TravelLog<br/>Sepolia]
-  U -->|getVisits, getRegionProgress,<br/>isRegionMaster, VisitRecorded 로그| C
-  B -->|혜택 검증 시 hasVisited| C
+  U[브라우저<br/>Next.js 14] -->|REST + 세션 쿠키| B[백엔드<br/>Express :4000]
   U -->|지도 SDK| K[Kakao Map]
-  U -->|사진 보기 게이트웨이| I
+  U -->|사진 보기| I
+  B -->|Prisma| D[(PostgreSQL 16<br/>도장·발자국 원장·쿠폰 작업)]
+  B -->|체크인 사진| I[(IPFS<br/>Pinata)]
+  B -->|관광지·축제 수집| T[TourAPI<br/>KorService2]
+  B -->|OIDC| O[카카오 · 구글]
+  B -->|CLIP 로컬 추론| C[transformers.js<br/>clip-vit-base-patch32]
+
+  subgraph BS[Base Sepolia 84532]
+    LC[LogTripCoupon<br/>ERC-1155]
+    SA[StampAnchor<br/>머클 루트]
+  end
+
+  subgraph W[운영자 지갑 — 백엔드가 서명]
+    MI[MINTER<br/>발급·바꾸기·캠페인·루트 고정]
+    RE[REDEEMER<br/>사용 시 소각]
+    AD[ADMIN<br/>역할·일시정지<br/>Hardhat keystore]
+  end
+
+  B --> MI & RE
+  MI -->|createCampaign · issue · swap| LC
+  MI -->|anchor| SA
+  RE -->|redeem| LC
+  AD -.->|배포 · 역할 관리 · pause| LC & SA
+  B -->|verify view| SA
 ```
 
-### 체크인 흐름
+- **사용자 지갑:** 첫 로그인 때 서버가 만들고, 개인키는 `WALLET_MASTER_KEY`로 AES-256-GCM 암호화해 보관합니다. 쿠폰 토큰은 이 주소로 발급되지만, 트랜잭션은 모두 운영자 지갑이 보냅니다.
+- **MINTER 큐:** 쿠폰 받기·바꾸기와 하루 도장 고정을 한 큐에서 차례로 보내서, 같은 키로 트랜잭션 두 개가 동시에 나가지 않게 합니다. REDEEMER 큐는 키가 따로라 nonce도 따로입니다.
+- **ADMIN 키**는 서버에 두지 않고 Hardhat keystore에만 있습니다. 배포와 역할 관리에만 씁니다.
+
+### 쿠폰 작업의 상태 (받기 기준)
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant F as 프론트엔드
+  participant F as 프론트
   participant B as 백엔드
-  participant P as Pinata IPFS
-  participant W as MetaMask
-  participant C as TravelLog (Sepolia)
+  participant D as PostgreSQL
+  participant Q as MINTER 큐
+  participant C as LogTripCoupon
 
-  F->>F: GPS로 현재 위치 확인 (데모 모드면 데모 위치)
-  opt 사진을 고른 경우
-    F->>F: 긴 변 1280px, JPEG 품질 0.8로 축소
-    F->>B: POST /upload (multipart, photo)
-    B->>B: 5MB 제한, 매직 바이트로 jpeg/png/webp 확인
-    B->>P: public 업로드
-    P-->>B: CID
-    B-->>F: { cid }
+  F->>B: POST /coupons/claim (Idempotency-Key)
+  B->>D: 사용자 락 → 조건·잔액 확인 → 수량 −1 예약, coupon_ops held
+  B-->>F: op id (같은 키로 다시 오면 같은 op)
+  Q->>C: simulate → issue(user, tokenId, opId)
+  Q->>D: submitted + txHash
+  C-->>Q: 영수증
+  alt 성공 또는 OperationAlreadyUsed
+    Q->>D: confirmed + 원장 spend 1행 + coupons 행
+  else 최종 revert 또는 네트워크 3회 실패
+    Q->>D: refunded (수량 +1, 원장 기록 없음)
   end
-  F->>B: POST /verify-visit { userAddress, locationId, lat, lng }
-  B->>B: Haversine 거리 ≤ radiusMeter 확인 (밖이면 403)
-  B->>B: 128비트 nonce, deadline = 지금 + 5분, EIP-191 서명
-  B-->>F: { nonce, deadline, signature }
-  F->>W: recordVisit(locationId, cid, memo, shared, nonce, deadline, signature)
-  W->>C: 트랜잭션 전송 (가스비는 사용자 지갑)
-  C->>C: deadline, nonce, 명소 등록, 서명자 확인
-  C-->>F: VisitRecorded (지역을 처음 다 채웠으면 RegionCompleted)
+  F->>B: GET /coupons/ops/:id (폴링)
 ```
 
-사진 업로드를 서명 요청보다 먼저 하는 이유는 서명 유효시간이 5분이라서입니다.
+## 3. v2 → v3 변경
 
-## 4. 스마트 컨트랙트: TravelLog v2
+2026-10-12 멘토링 피드백을 반영해 구조를 바꿨습니다(판매용 NFT 제안만 제외).
 
-`contracts/contracts/TravelLog.sol` · OpenZeppelin `Ownable2Step`, `Pausable`, `ECDSA`, `MessageHashUtils` 사용
+| 항목 | v2 | v3 | 바꾼 이유 |
+|---|---|---|---|
+| 도장 저장 | 체크인마다 `TravelLog`에 온체인 기록 | DB에 저장하고, 하루 한 번 머클 루트만 온체인 | 도장 하나에 17만~27만 gas를 쓰는 것은 과함. 루트 고정은 도장 수와 상관없이 하루 약 7.2만 gas이고, 위변조 증명은 그대로 됨 |
+| 로그인·지갑 | MetaMask | 카카오·구글 OAuth, 서버가 지갑 생성·암호화 보관 | 일반 여행자가 지갑을 설치하는 진입 장벽 제거 |
+| 가스비 | 사용자 | 운영자 대납(MINTER·REDEEMER) | 사용자는 지갑도 가스비도 몰라도 되게 |
+| 체인 | Ethereum Sepolia | Base Sepolia (L2) | 대납 비용 절감 |
+| 명소 | JSON 44곳 | TourAPI 전국 수집 → 대표 명소 1,807곳 선별 + 축제 | 전국 서비스 규모, 축제 한정 도장 |
+| 혜택 | 저장하지 않는 6자리 코드 | ERC-1155 쿠폰, 일회용 QR, 사용 시 소각 | 코드 위조·재사용 방지. 쿠폰은 돈의 가치가 있어서 온체인에 둠 |
+| 보상 구조 | 도장 = 혜택 조건 | 도장(영구) + 발자국(소비) 분리 | 쿠폰을 받아도 여권이 줄지 않게 |
+| 방문 인증 | GPS만 | GPS + 앱 카메라 + CLIP 유사도 + 화면 의심 + 중복 사진 + 하루 상한 | 쿠폰이 돈이 되면서 위조 동기가 커짐. 위조 비용을 쿠폰 가치보다 크게 |
+| 지역 마스터 | 컨트랙트 비트맵(명소 256개 한도) | 서버 계산 단계형 배지 | 명소가 256개를 넘고, 단계가 있어야 동기가 생김 |
 
-### 상태 변수
+## 4. 스마트 컨트랙트
 
-| 이름 | 타입 | 설명 |
+Solidity 0.8.34, OpenZeppelin Contracts 5.6.1, Hardhat 3 + viem. 두 컨트랙트 모두 커스텀 에러를 쓰고, 역할은 `AccessControl`로 나눕니다.
+
+### 배포 (Base Sepolia, chainId 84532)
+
+| 컨트랙트 | 주소 | 배포 블록 | 메타데이터 |
+|---|---|---|---|
+| LogTripCoupon | [`0x0280b3e1BE94691F823534d0c16dF838765E4014`](https://sepolia.basescan.org/address/0x0280b3e1BE94691F823534d0c16dF838765E4014) | 48058539 | `shared/LogTripCoupon.json` |
+| StampAnchor | [`0xAf41C973641aBe911b2A558183371916c43bC11f`](https://sepolia.basescan.org/address/0xAf41C973641aBe911b2A558183371916c43bC11f) | 48095671 | `shared/StampAnchor.json` |
+
+역할 지갑(공개 주소):
+
+| 역할 | 주소 | 권한 |
 |---|---|---|
-| `MAX_LOCATION_ID` | `uint256 constant = 255` | 등록 가능한 locationId 최댓값 (비트맵의 비트 위치) |
-| `signer` | `address public` | 방문 서명을 발급하는 백엔드 주소 |
-| `_visits` | `mapping(address => Visit[]) private` | 지갑별 방문 기록 (재방문 포함) |
-| `isNonceUsed` | `mapping(address => mapping(uint256 => bool)) public` | 지갑별로 이미 쓴 nonce |
-| `visitedBitmap` | `mapping(address => uint256) public` | 지갑별 방문 비트맵 (비트 위치 = locationId) |
-| `regionMask` | `mapping(uint8 => uint256) public` | 지역별 명소 비트마스크 |
-| `_regionOf` | `mapping(uint256 => uint8) private` | locationId → regionId (0 = 미등록) |
+| ADMIN | [`0x6343d1ef7df1CE7B4b13D647d4397f78ccC4E71C`](https://sepolia.basescan.org/address/0x6343d1ef7df1CE7B4b13D647d4397f78ccC4E71C) | 두 컨트랙트의 `DEFAULT_ADMIN_ROLE`, `pause`, `setURI` |
+| MINTER | [`0x2D68A6d0B6bD7C587e7BbB302f9a6a72A04308d2`](https://sepolia.basescan.org/address/0x2D68A6d0B6bD7C587e7BbB302f9a6a72A04308d2) | `CAMPAIGN_ROLE`, `MINTER_ROLE`, StampAnchor `ANCHOR_ROLE` |
+| REDEEMER | [`0x63CfB2b5A491255B8D8b059817044D52cB223416`](https://sepolia.basescan.org/address/0x63CfB2b5A491255B8D8b059817044D52cB223416) | `REDEEMER_ROLE` |
 
-`Visit` 구조체: `uint32 locationId`, `uint64 timestamp`, `bool shared`(이 셋이 한 슬롯에 들어감), `string photoIPFS`(사진이 없으면 빈 문자열), `string memo`
+### LogTripCoupon (`contracts/contracts/LogTripCoupon.sol`)
 
-### 함수
+ERC1155 + AccessControl + Pausable. **토큰 ID 하나 = 캠페인 하나**(DB 캠페인 id와 같음).
 
 | 함수 | 권한 | 설명 |
 |---|---|---|
-| `recordVisit(locationId, photoIPFS, memo, shared, nonce, deadline, signature)` | 누구나, `whenNotPaused` | 서명 검증 후 방문 기록 저장, nonce 사용 처리, 방문 비트 설정 |
-| `registerLocations(uint256[] locationIds, uint8[] regionIds)` | owner | 명소를 지역에 일괄 등록. 다른 지역에 있던 명소는 기존 마스크에서 빠짐 |
-| `setSigner(address)` | owner | 서명 발급 주소 변경 (0 주소 거부) |
-| `pause()` / `unpause()` | owner | 방문 기록만 멈춤/재개. 조회는 계속 됨 |
-| `getVisitCount(user)` | view | 방문 기록 수 (재방문 포함) |
-| `getVisit(user, index)` | view | index번째 기록 |
-| `getVisits(user)` | view | 모든 기록 (기록 순) |
-| `hasVisited(user, locationId)` | view | 한 번이라도 방문했는지 (255 초과면 false) |
-| `regionOf(locationId)` | view | 명소의 지역 id (0 = 미등록) |
-| `isRegionMaster(user, regionId)` | view | 지역의 모든 명소를 방문했는지 (명소 없는 지역은 false) |
-| `getRegionProgress(user, regionId)` | view | `(visited, total)`, 서로 다른 명소 기준 |
+| `createCampaign(campaignId, merchantId, tier, maxSupply, startsAt, endsAt, redeemEndsAt)` | CAMPAIGN | 캠페인 생성. `merchantId`는 DB id에서 만든 `bytes32`(개인정보 아님) |
+| `updateCampaign(campaignId, maxSupply, startsAt, endsAt, redeemEndsAt, active)` | CAMPAIGN | 수량·기간·활성 변경. 가게와 등급은 바꿀 수 없음 |
+| `issue(to, campaignId, claimId)` | MINTER | 발급. 활성이고 발급 기간 안이어야 함 |
+| `swap(user, fromCampaignId, toCampaignId, swapId)` | MINTER | 같은 등급끼리 한 번에 소각 + 발급. 바뀐 쿠폰은 원래 캠페인 재고로 돌아감 |
+| `redeem(user, campaignId, redeemId)` | REDEEMER | 사용 시 소각. 사용 마감(`redeemEndsAt`)까지는 캠페인이 비활성이어도 가능 |
+| `remaining(campaignId)` | view | `maxSupply − (issued − swappedOut)` |
+| `isOperationUsed(opId)` | view | 처리한 작업 id인지 확인 |
+| `pause` / `unpause` / `setURI` | ADMIN | |
 
-`Ownable2Step`에서 오는 `transferOwnership` / `acceptOwnership` 등과 `Pausable`의 `paused()`도 있습니다.
+### StampAnchor (`contracts/contracts/StampAnchor.sol`)
 
-### 이벤트
+AccessControl만 씁니다. `ANCHOR_ROLE`은 새 키 없이 기존 MINTER 지갑에 줍니다.
 
-| 이벤트 | 발생 시점 |
-|---|---|
-| `VisitRecorded(address indexed user, uint256 indexed locationId, string photoIPFS, string memo, bool shared, uint64 timestamp)` | 방문 기록 시. 피드와 여권의 트랜잭션 링크가 이 이벤트를 조회 |
-| `RegionCompleted(address indexed user, uint8 indexed regionId)` | 이 방문으로 지역의 모든 명소가 처음 채워졌을 때 |
-| `LocationRegistered(uint256 indexed locationId, uint8 indexed regionId)` | 명소 등록·지역 이동 시 |
-| `SignerUpdated(address indexed oldSigner, address indexed newSigner)` | 생성자와 `setSigner`에서 |
+| 함수 | 권한 | 설명 |
+|---|---|---|
+| `anchor(uint32 dayId, bytes32 root, uint32 leafCount)` | ANCHOR | KST 날짜(`YYYYMMDD`)별 루트를 한 번만 고정. 두 번째는 `AlreadyAnchored` |
+| `verify(dayId, leaf, proof)` | view | OZ `MerkleProof.verifyCalldata`. 고정하지 않은 날은 false |
+| `roots(dayId)` | view | `(root, leafCount, anchoredAt)` |
 
-### 커스텀 에러
-
-| 에러 | 의미 |
-|---|---|
-| `SignatureExpired()` | `block.timestamp > deadline` |
-| `NonceUsed()` | 이 지갑이 이미 쓴 nonce |
-| `InvalidSignature()` | 복원한 주소가 `signer`가 아니거나 서명 형식이 잘못됨 |
-| `LocationNotRegistered(uint256 locationId)` | 등록되지 않은 명소 |
-| `LocationIdOutOfRange(uint256 locationId)` | locationId > 255 |
-| `InvalidRegion()` | regionId가 0 |
-| `LengthMismatch()` | `registerLocations` 배열 길이 불일치 |
-| `InvalidSignerAddress()` | signer로 0 주소 |
-| `IndexOutOfBounds()` | `getVisit` 인덱스 범위 밖 |
-
-### 서명 구조
-
-백엔드(`backend/src/services/signer.ts`)는 다음 해시에 EIP-191 personal sign을 합니다.
+머클 잎은 OpenZeppelin `StandardMerkleTree` 형식이고, 정의는 `backend/src/services/stampLeaf.ts` 한 곳에만 있습니다(컨트랙트 테스트도 같은 규칙을 씀).
 
 ```
-keccak256(abi.encodePacked(user, locationId, nonce, deadline, chainId, contractAddress))
+leaf = keccak256(bytes.concat(keccak256(abi.encode(
+  uint256 stampId,       // DB 도장 id
+  uint256 placeId,       // DB 장소 id
+  address wallet,        // 사용자 서버 지갑 (없으면 0 주소)
+  uint64  stampedAt,     // stamps.created_at (초)
+  bytes32 photoCidHash   // keccak256(utf8(IPFS CID)), 사진이 없으면 0
+))))
 ```
 
-컨트랙트는 같은 해시를 `msg.sender`, `block.chainid`, `address(this)`로 다시 만들고 `MessageHashUtils.toEthSignedMessageHash` + `ECDSA.tryRecoverCalldata`로 서명자를 복원해 `signer`와 비교합니다.
+인증 상태, 발자국, 메모, 공유 여부처럼 나중에 바뀌는 값과 닉네임, 좌표 같은 개인정보는 잎에 넣지 않습니다.
 
-| 서명에 넣은 값 | 막는 공격 |
-|---|---|
-| `user` (컨트랙트에서는 `msg.sender`) | 남의 서명을 가로채 내 지갑으로 제출하기 |
-| `locationId` | 한 명소에서 받은 서명으로 다른 명소 기록하기 |
-| `nonce` (128비트 난수, 지갑별 1회) | 같은 서명을 여러 번 제출하는 재전송 |
-| `deadline` (발급 후 5분) | 오래전에 받아 둔 서명을 나중에 쓰기 |
-| `chainId` | 다른 체인(예: 메인넷)에 같은 서명 재사용 |
-| `contractAddress` | 같은 체인의 다른 배포(예: v1)에 같은 서명 재사용 |
+### 보안 설계
 
-`photoIPFS`, `memo`, `shared`는 서명 대상이 아닙니다. 사용자가 고르는 내용이라 백엔드가 보증할 대상이 아니기 때문입니다.
+- **역할 분리:** 발급(MINTER), 소각(REDEEMER), 관리(ADMIN) 키가 따로입니다. MINTER 키가 새도 쿠폰을 소각하거나 역할을 바꿀 수 없고, ADMIN은 `pause`로 발급·바꾸기·사용을 멈출 수 있습니다.
+- **거래 차단:** 사용자 간 전송은 `_update`에서 `TransferNotAllowed`로, 승인은 `ApprovalNotAllowed`로 revert합니다. 쿠폰은 판매용 NFT가 아니라 바우처입니다.
+- **멱등성:** `claimId`, `swapId`, `redeemId`는 `coupon_ops`의 id에서 만든 `bytes32`이고, 한 번만 쓸 수 있습니다(`OperationAlreadyUsed`). 백엔드는 재시도할 때 이 에러를 성공으로 보고, 다른 id로 다시 보내지 않습니다.
+- **기간 검사:** 발급과 바꾸기는 `startsAt ≤ now < endsAt`, 사용은 `redeemEndsAt`까지만 됩니다. 수량은 `SoldOut`으로 막습니다.
+- **증명:** 하루 루트는 한 번만 쓸 수 있고(`AlreadyAnchored`), 빈 루트(`EmptyRoot`)와 빈 날(`EmptyDay`)은 거부합니다. 백엔드는 다시 보낼 때 `roots(dayId)`를 읽어 같은 루트인지 확인합니다.
+- **키 관리:** 키를 코드나 커밋에 넣지 않습니다. ADMIN 키는 Hardhat keystore, MINTER·REDEEMER 키는 `backend/.env`에 두고 `process.env`로만 읽습니다.
 
-### 비트맵 지역 마스터 원리
+### 가스 (`gasUsed`, 로컬 Hardhat, production 컴파일 프로필, 2026-10-16)
 
-- 명소 id(0~255)를 `uint256`의 비트 위치로 씁니다.
-- `regionMask[regionId]`: 그 지역 명소의 비트를 켠 값. `registerLocations`가 만듭니다.
-- `visitedBitmap[user]`: 사용자가 방문한 명소의 비트를 켠 값. 방문할 때 `bitmap |= 1 << locationId`.
-- 마스터 판정: `visitedBitmap & regionMask == regionMask` (지역 비트가 모두 켜졌는지). 명소 수와 관계없이 비교 한 번입니다.
-- 진행도: `popcount(visitedBitmap & regionMask)` / `popcount(regionMask)`.
-- 같은 명소 재방문은 비트가 이미 켜져 있으므로 진행도를 바꾸지 않고, 기록 수만 늘어납니다.
-- `RegionCompleted`는 새로 켠 비트로 지역이 다 찼을 때만 나옵니다. 마스터 여부의 기준 값은 이벤트가 아니라 `isRegionMaster`입니다.
+`npm run gas:coupon`, `npm run gas:anchor`로 다시 잴 수 있습니다.
 
-온체인 regionId는 `backend/data/regions.json`의 순서 + 1입니다(강원 = 1 … 제주 = 11, 0은 미등록).
+| LogTripCoupon | gas |
+|---|---:|
+| 배포 (역할 4개 부여) | 2,432,446 |
+| `createCampaign` | 98,178 |
+| `updateCampaign` | 35,911 |
+| `issue` (그 캠페인 첫 보유) | 86,282 |
+| `issue` (이미 보유) | 69,158 |
+| `swap` | 102,200 |
+| `redeem` | 65,700 |
+| `pause` / `unpause` | 47,048 / 25,102 |
+| `setURI` | 33,813 |
 
-## 5. 배포 정보
+| StampAnchor | gas |
+|---|---:|
+| 배포 (역할 2개 부여) | 614,500 |
+| `anchor` (잎 1개 / 100개 / 10,000개) | 71,872 / 71,872 / 71,884 |
+| `verify` view (증명 0 / 7 / 14개, eth_call 참고값) | 24,936 / 32,510 / 41,440 |
 
-`shared/TravelLog.json` 기준 (`npm run export:shared`가 Ignition 배포 기록에서 생성)
+비교: v2에서는 도장 하나마다 `recordVisit`이 17만~27만 gas였습니다. v3에서는 하루 도장이 몇 개든 `anchor` 한 번(약 7.2만 gas)이면 됩니다.
 
-| 항목 | 값 |
-|---|---|
-| 네트워크 | Ethereum Sepolia (chainId 11155111) |
-| 배포 ID | `sepolia-v2` |
-| 컨트랙트 주소 | [`0xD49e92b74c52E7B1eA5E1eB298a5a6E618b80609`](https://sepolia.etherscan.io/address/0xD49e92b74c52E7B1eA5E1eB298a5a6E618b80609) |
-| 배포 블록 | 11892336 (피드 이벤트 조회 시작점) |
-| 백엔드 signer | `0xCb9419767D766A36f7515A40842c26367cf83a23` |
-
-v1 배포 기록은 `contracts/ignition/deployments/chain-11155111/`에 남아 있습니다(주소 `0x5cc7312f0a38422A93240D35f31b200066b92771`). 앱은 v2만 사용합니다.
-
-`shared/TravelLog.json`은 주소·배포 블록·체인 ID·signer·ABI의 단일 기준이고, 백엔드(`src/config.ts`)와 프론트(`src/config/contract.ts`)가 이 파일을 읽습니다.
-
-## 6. 기술 스택
+## 5. 기술 스택
 
 | 영역 | 기술 |
 |---|---|
-| 컨트랙트 | Solidity 0.8.34, Hardhat 3 (`hardhat-toolbox-viem`, Ignition), OpenZeppelin Contracts 5, viem |
-| 백엔드 | Node.js, Express 4, TypeScript (ESM), viem, multer, express-rate-limit, Pinata SDK, dotenv |
-| 프론트엔드 | Next.js 14 (App Router), React 18, wagmi 2, viem, TanStack Query 5, Tailwind CSS 3, lucide-react |
-| 지도 | Kakao Maps JavaScript SDK (clusterer) |
-| 저장소 | Ethereum Sepolia (방문 기록), IPFS via Pinata (사진) |
-| 테스트 | `node:test` + viem (컨트랙트), `node:test` + supertest (백엔드) |
+| 프론트엔드 | Next.js 14.2 (App Router), React 18, TanStack Query 5, Tailwind CSS 3, Pretendard, lucide-react, qrcode, jsqr |
+| 지도 | Kakao Maps JavaScript SDK (`libraries=clusterer`) |
+| 백엔드 | Node.js, Express 4, TypeScript(ESM), Prisma 7 + `@prisma/adapter-pg`, openid-client 6(카카오·구글 OIDC, PKCE), viem 2, multer, express-rate-limit |
+| DB | PostgreSQL 16 (Homebrew, `logtrip_dev` / `logtrip_test`) |
+| 사진 | sharp(재인코딩·EXIF 제거·dHash), `@huggingface/transformers` 4.3 + `Xenova/clip-vit-base-patch32` q8(유사도·화면 의심, 외부 유료 API 없음), Pinata IPFS |
+| 체인 | Base Sepolia, Solidity 0.8.34, Hardhat 3 (`hardhat-toolbox-viem`, Ignition), OpenZeppelin Contracts 5.6, `@openzeppelin/merkle-tree` 1.0.8 |
+| 외부 데이터 | 한국관광공사 TourAPI(KorService2), Kakao Local(가게 주소 → 좌표) |
+| 테스트 | `node:test` + viem(컨트랙트), `node:test` + supertest + 실제 PostgreSQL 테스트 DB(백엔드) |
 
-## 7. 폴더 구조
+### DB 구성 (`backend/prisma/schema.prisma`)
+
+```mermaid
+erDiagram
+  User ||--o{ Session : has
+  User ||--o{ Stamp : stamps
+  User ||--o{ FootprintLedger : ledger
+  User ||--o{ UserBadge : badges
+  User ||--o{ PhotoRetake : retakes
+  User ||--o| Merchant : owns
+  User ||--o{ CouponOp : requests
+  User ||--o{ Coupon : holds
+  Region ||--o{ Place : contains
+  Region ||--o{ Sigungu : contains
+  Region ||--o{ Merchant : located
+  Place ||--o{ Stamp : stamped_at
+  Place ||--o| PlaceEmbedding : reference
+  Place ||--o{ PhotoRetake : retakes
+  Stamp ||--o| FootprintLedger : earns
+  Merchant ||--o{ Campaign : runs
+  Campaign ||--o{ CouponOp : ops
+  Campaign ||--o{ Coupon : issues
+  Campaign ||--o{ CouponEvent : events
+  CouponOp ||--o| FootprintLedger : spends
+  CouponOp ||--o| CouponEvent : confirms
+  CouponOp ||--o| Coupon : issues
+  Coupon ||--o{ RedeemToken : qr
+
+  User { int id string provider string role string walletAddress }
+  Place { int id string tourapiId string type string regionCode bool hidden string genre }
+  Stamp { int id date kstDate string photoCid string verifyStatus string footprintStatus }
+  FootprintLedger { int id string kind int amount }
+  UserBadge { string kind string regionCode string tier int ruleVersion }
+  Campaign { int id string tier int footprintCost int remaining decimal tokenId }
+  CouponOp { int id string kind string status string idempotencyKey string txHash }
+  Coupon { int id string status }
+  RedeemToken { int id string tokenHash datetime expiresAt }
+  Anchor { int dayId string merkleRoot int leafCount string status string txHash }
+```
+
+- **`footprint_ledger`는 append-only입니다.** DB 트리거가 UPDATE와 DELETE를 막습니다. 잔액은 원장의 합계에서 진행 중(`held`, `submitted`) 쿠폰 작업의 발자국을 뺀 값입니다.
+- **쿠폰 작업은 상태 기계입니다.** 받기·바꾸기·사용은 `coupon_ops`에서 `held → submitted → confirmed | refunded | failed`로 진행합니다. 상태 전이는 모두 이전 상태를 조건으로 거는 UPDATE로만 합니다.
+- **그 밖의 테이블:**
+  - `anchors`: 날짜별 루트와 트리 덤프. 도장 날짜와 `dayId`로 연결되고 FK는 없습니다.
+  - `sync_runs`: TourAPI 수집을 중간부터 이어서 하기 위한 기록입니다.
+- **QR 토큰은 해시만 저장합니다.** `redeem_tokens`에는 sha256 값만 남습니다.
+
+## 6. 실행 방법
+
+### 요구사항
+
+- Node.js 20 이상, npm. 루트 workspace가 없어서 `contracts/`, `backend/`, `frontend/`에서 각각 `npm install` 합니다.
+- PostgreSQL 16 (`brew install postgresql@16`)
+- 카카오 개발자 앱(로그인 + 지도 JS 키 + REST 키), 구글 OAuth 클라이언트, 공공데이터포털 TourAPI 키, Pinata JWT
+- 온체인 기능을 쓰려면 Base Sepolia RPC URL과 역할 지갑 3개의 테스트 ETH
+
+### DB 준비
+
+```bash
+createdb logtrip_dev
+createdb logtrip_test
+cd backend
+npm install            # postinstall에서 prisma generate
+npm run db:migrate     # logtrip_dev 마이그레이션
+```
+
+### 환경변수 (이름만)
+
+비밀값은 저장소에 넣지 않습니다. 백엔드는 `backend/.env`를 먼저 읽고, 그다음 루트 `.env`를 읽습니다.
+
+| 영역 | 변수 |
+|---|---|
+| 서버·DB | `PORT`, `DATABASE_URL`, `DATABASE_URL_TEST`(선택), `FRONTEND_URL`, `BACKEND_URL`, `CORS_ORIGIN` |
+| 로그인 | `KAKAO_CLIENT_ID`, `KAKAO_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ADMIN_EMAILS` |
+| 서버 지갑 | `WALLET_MASTER_KEY` (base64 32바이트, `openssl rand -base64 32`) |
+| 체인 | `BASE_SEPOLIA_RPC_URL`, `MINTER_PRIVATE_KEY`, `REDEEMER_PRIVATE_KEY`, `MINTER_MIN_BALANCE_ETH`, `REDEEMER_MIN_BALANCE_ETH` |
+| 외부 API | `TOURAPI_KEY`(디코딩 키), `KAKAO_REST_API_KEY`, `PINATA_JWT`, `PINATA_GATEWAY` |
+| 사진 판정 | `PHOTO_SIMILARITY_MIN`, `PHOTO_SCREEN_SUSPECT_MIN`, `PHOTO_ANALYSIS_TIMEOUT_MS`, `PHOTO_RETAKE_MAX`, `PHOTO_RECHECK_INTERVAL_MS`, `PHOTO_RECHECK_MAX`, `REFERENCE_IMAGE_HOSTS` |
+| 발자국·쿠폰 | `WELCOME_FOOTPRINTS`, `COUPON_COST_LIGHT`, `COUPON_COST_MEAL`, `COUPON_COST_STAY`, `REDEEM_TOKEN_TTL_MS` |
+| 도장 고정 | `ANCHOR_DELAY_MS`, `ANCHOR_MAX_ATTEMPTS` |
+| 요청 제한 | `CHECKIN_RATE_LIMIT_*`, `CLAIM_RATE_LIMIT_*`, `REDEEM_RATE_LIMIT_*`, `ANCHOR_VERIFY_RATE_LIMIT_*` (`_WINDOW_MS`, `_MAX`) |
+| 프론트 (`frontend/.env.local`) | `NEXT_PUBLIC_BACKEND_URL`, `NEXT_PUBLIC_KAKAO_KEY`, `NEXT_PUBLIC_PINATA_GATEWAY`, `NEXT_PUBLIC_DEMO_MODE` |
+| 컨트랙트 (Hardhat keystore) | `BASE_SEPOLIA_RPC_URL`, `BASE_SEPOLIA_ADMIN_KEY` (v2용 `SEPOLIA_RPC_URL`, `SEPOLIA_PRIVATE_KEY`) |
+
+체인 변수나 `shared/*.json`이 없어도 서버는 뜹니다. 이때 쿠폰 받기는 503을 돌려주고, 도장 고정은 꺼집니다. 지도, 체크인, 여권은 그대로 동작합니다.
+
+### 실행
+
+```bash
+cd backend && npm run dev          # http://localhost:4000 (첫 실행 때 CLIP 모델을 .model-cache/에 받음)
+cd frontend && npm install && npm run dev   # http://localhost:3000
+```
+
+### 장소 수집과 선별 (`backend/`)
+
+TourAPI 개발 계정은 하루 1,000회까지 호출할 수 있습니다. 전국을 한 번 수집하는 데 약 67회가 듭니다.
+
+```bash
+npm run sync:tourapi -- --dry-run   # 호출 수와 건수만 추정 (DB 쓰기 없음)
+npm run sync:tourapi                # 수집 → 대표 분류 → 장르 → 선별까지. 같은 명령으로 이어서 실행
+npm run sync:sigungu                # 시·군·구 이름 (1회 호출)
+npm run places:featured             # data/featured-*.json을 고친 뒤 대표 명소 규칙 다시 적용
+npm run places:genres               # data/genres.json을 고친 뒤 장르 다시 계산
+npm run places:curate -- --dry-run  # 시·도별 선별 결과 미리 보기 (빼면 적용)
+npm run badges:backfill             # 배지 규칙·선별을 바꾼 뒤 기존 도장으로 배지 다시 판정
+```
+
+### 컨트랙트 배포 (`contracts/`)
+
+```bash
+npx hardhat keystore set BASE_SEPOLIA_RPC_URL
+npx hardhat keystore set BASE_SEPOLIA_ADMIN_KEY
+npm run fund:base-sepolia    # Sepolia ETH를 역할 지갑 3개로 브리지 (y 확인)
+npm run deploy:coupon        # LogTripCoupon 배포 + 역할 확인 + shared/ 내보내기 (y 확인)
+npm run deploy:anchor        # StampAnchor 배포 (ANCHOR_ROLE = MINTER) (y 확인)
+npm run export:coupon        # 배포 기록 → shared/LogTripCoupon.json
+npm run export:anchor        # 배포 기록 → shared/StampAnchor.json
+```
+
+이미 배포된 주소를 쓴다면 배포 단계는 필요 없습니다. `shared/*.json`이 주소, ABI, 체인 ID, 배포 블록, 역할 주소의 단일 기준입니다.
+
+### 개발용 명령 (`backend/`)
+
+```bash
+npm run anchor:run -- --day 2026-10-14       # 그날 고정 행 생성 (실행 중인 서버의 MINTER 큐가 전송)
+npm run dev:seed-demo -- --user 12           # 시연용 도장 (지난날, 배지 진행도), --reset으로 제거
+npm run dev:reset-stamps -- --user 12        # 한 사용자의 도장·원장·배지 삭제 (dev 전용, y 확인)
+npm run dev:grant-footprints                 # 시연용 발자국 지급 (dev 전용)
+npm run photo:score -- --photo ./a.jpg --place 123   # CLIP 유사도와 화면 점수 출력 (기준값 조정용)
+```
+
+## 7. 테스트
+
+| 패키지 | 개수 | 명령 |
+|---|---:|---|
+| contracts | 49 (LogTripCoupon 20, StampAnchor 9, TravelLog v2 20) | `cd contracts && npx hardhat test` |
+| backend | 205 (파일 18개) | `cd backend && npm test` |
+| frontend | 없음 | `npx tsc --noEmit`, `npx next build --no-lint` |
+
+| backend 영역 | 파일 (개수) |
+|---|---|
+| 로그인·지갑 | auth 18, wallet 4 |
+| 장소·수집·선별 | places 21, placeSync 22, curation 13, genres 10, data 9, api 1 |
+| 도장·사진 판정 | checkin 23, photoCheck 16 |
+| 배지·환영 발자국·가게 좌표 | badges 12 |
+| 쿠폰 | coupons 22, couponUse 15 |
+| 도장 증명 | anchor 14 |
+| 개발용 스크립트 | devTools 5 |
+
+- **테스트 DB:** 백엔드 테스트는 `logtrip_test`에만 연결하고, 다른 이름의 DB는 거부합니다. `pretest`가 마이그레이션을 적용합니다.
+- **외부 의존성 주입:** 체인, IPFS, 시계, TourAPI, CLIP, 지오코딩은 모두 `createApp(config, deps)`에 가짜로 넣습니다. 그래서 테스트는 네트워크와 모델 다운로드 없이 돕니다.
+- **파일 하나만 돌릴 때:** `node --import tsx --test test/places.test.ts`를 씁니다. 먼저 `npm run pretest`를 한 번 실행하세요.
+
+## 8. 알려진 한계와 향후 계획
+
+### 한계
+
+- **GPS 위조:** 서버는 브라우저가 보낸 좌표로 거리를 계산합니다. 대신 사진 판정, 중복 검사, 하루 상한을 겹쳐서 위조 비용이 쿠폰 가치보다 크게 했습니다. 완벽한 차단은 아닙니다.
+- **웹 카메라 우회:** `getUserMedia` 촬영만 받지만, 가상 카메라나 조작한 클라이언트까지 막지는 못합니다. 화면 재촬영 점수와 dHash 중복 검사로 일부만 거릅니다.
+- **CLIP 판정 오차:** 기준값(유사도 0.7, 화면 0.6)은 표본 사진으로 정했습니다. 야간이나 실내 사진, 기준 사진과 구도가 다른 사진은 재촬영 권유가 늘 수 있습니다. 기준 사진이 없는 장소는 `no_reference`로 통과합니다.
+- **서버가 키를 보관합니다.** 사용자 지갑 키는 마스터 키로 암호화해 두지만, 마스터 키가 유출되면 모든 지갑이 위험합니다. 쿠폰은 전송이 막혀 있어 피해 범위는 좁습니다.
+- **테스트넷 전용입니다.** Base Sepolia에만 배포했습니다. 메인넷에서는 가스비 정산과 운영 지갑 모니터링이 더 필요합니다.
+- **카카오 계정과 구글 계정은 따로입니다.** 카카오는 비즈 앱이 아니어서 이메일을 받지 못하므로, 같은 사람이라도 두 계정이 됩니다.
+- **프론트엔드 테스트가 없습니다.** 타입 검사와 빌드로만 확인합니다.
+- **v2 잔여 코드:** `backend/data/locations.json` 등 v2 데이터와 `TravelLog` 스크립트, `places.legacy_location_id`가 남아 있습니다(7단계에서 정리).
+
+### 향후 계획
+
+- 7단계 정리: v2 잔여 코드 제거, `.env.example` 갱신, 전체 점검
+- 지갑 내보내기와 ERC-4337(계정 추상화)로 사용자 자기 보관 전환
+- 한국관광공사 "중심 관광지 정보" API로 인기 장소 보강
+- 가게 광고(상단 노출), 지자체·축제 주최 측 제휴로 가스비 충당
+- 쿠폰 거래 마켓은 확장 방향으로만 검토(지금은 사용자 간 전송 차단)
+
+## 9. 폴더 구조
 
 ```
 logtrip/
-├─ contracts/                  Hardhat 3 프로젝트
-│  ├─ contracts/TravelLog.sol  컨트랙트
-│  ├─ test/                    TravelLog.ts (단위), BackendIntegration.ts (백엔드 연동)
-│  ├─ ignition/                배포 모듈, parameters.json(signer), 배포 기록(v1, sepolia-v2)
-│  └─ scripts/                 명소 등록, 배포 점검, shared 내보내기, 가스 측정
-├─ backend/                    Express API
-│  ├─ src/app.ts               라우트 (createApp)
-│  ├─ src/services/            signer(서명), benefits(혜택 메모리 저장소), ipfs(Pinata), chain(hasVisited)
-│  ├─ data/                    locations.json, regions.json, partners.json
-│  ├─ scripts/                 verify-locations.ts (카카오 로컬 API로 좌표 점검)
-│  ├─ test/                    api, benefits, data, upload
-│  └─ dist/                    빌드 결과 (커밋됨, 컨트랙트 연동 테스트가 import)
-├─ frontend/                   Next.js 앱
+├─ contracts/                    Hardhat 3 프로젝트
+│  ├─ contracts/                 LogTripCoupon.sol, StampAnchor.sol, TravelLog.sol(v2)
+│  ├─ test/                      LogTripCoupon.ts, StampAnchor.ts, TravelLog.ts
+│  ├─ ignition/                  배포 모듈과 배포 기록 (base-sepolia-coupon-v1, base-sepolia-anchor-v1)
+│  └─ scripts/                   배포·내보내기·가스 측정·브리지 (lib/ 역할 키, 배포 정보)
+├─ backend/                      Express API (포트 4000)
+│  ├─ prisma/                    schema.prisma, migrations/
+│  ├─ src/
+│  │  ├─ app.ts, index.ts        createApp(config, deps), 큐·재검사 스케줄
+│  │  ├─ routes/                 places, auth, stamps, merchants, campaigns, coupons, redemptions, anchors, verifications
+│  │  ├─ services/               checkin, photo·photoCheck·clip·recheck, coupons·couponRedeem·couponChain·minterQueue,
+│  │  │                          anchor·anchorChain·stampLeaf, badges, wallet·oauth·auth, tourapi·placeSync·featured·genres·curation·sigungu
+│  │  └─ middleware/, utils/
+│  ├─ data/                      regions-v3, featured-*, genres, curation, place-grades, badges, sigungu-labels (+ v2 JSON)
+│  ├─ scripts/                   sync-tourapi, apply-*, anchor-run, backfill-badges, dev-*, photo-score
+│  └─ test/                      supertest + logtrip_test (helpers/에 가짜 체인·사진 분석기)
+├─ frontend/                     Next.js 14 앱
 │  └─ src/
-│     ├─ app/                  /, /check-in/[id], /passport, /feed/[id], /benefits, /benefits/[partnerId]
-│     ├─ components/           shell(TopBar, BottomTabBar 등), map(칩, 시트, 카드), 도장·뱃지 스티커
-│     ├─ hooks/                useLocations, useRegions, useMyVisits, useRegionProgress
-│     ├─ config/               contract(shared 읽기), wagmi, demo
-│     ├─ theme/regions.ts      지역 색
-│     └─ utils/                visitLogs(이벤트 조회), ipfs, image(사진 축소), 지도 배치 계산
-├─ shared/                     TravelLog.json, TravelLog.abi.json (배포 정보 단일 기준)
-└─ docs/                       발표 자료, 기획서, v3 설계
+│     ├─ app/                    /, check-in, passport, feed, coupons(shop), login, me, merchant/*, admin/*
+│     ├─ components/             shell, map, checkin, passport, coupons, admin, 스티커(PassportStamp, StampSticker, MasterBadge)
+│     ├─ hooks/                  useSession, usePlaces, usePlaceCounts, useMapFilters, usePassport, useCoupons, useAnchors
+│     ├─ theme/                  regions.ts(지역 색), genres.ts(장르 색)
+│     └─ utils/                  api, footprint, merchant, 지도 라벨·핀·맞춤
+├─ shared/                       LogTripCoupon.json, StampAnchor.json (+ ABI), TravelLog.json(v2)
+└─ docs/                         v3-design.md(기능 기준), presentation-facts.md, 발표 자료, 기획서
 ```
 
-루트에는 workspace가 없습니다. 각 폴더에서 따로 `npm install` 합니다.
+## v2 기록
 
-## 8. 실행 방법
+v2(2026.10.11~10.13)는 Ethereum Sepolia의 `TravelLog` 컨트랙트에 체크인마다 방문을 기록했습니다. 백엔드가 GPS 거리를 확인해 EIP-191 서명을 발급하면, 사용자가 MetaMask로 `recordVisit`을 보내고 가스비를 냈습니다. 지역 마스터는 컨트랙트 비트맵으로 판정했고, 명소는 JSON 44곳이었습니다.
 
-### 8-1. 컨트랙트 (`contracts/`)
-
-```bash
-cd contracts
-npm install
-npx hardhat compile
-```
-
-배포자 개인키와 RPC URL은 파일이 아니라 Hardhat keystore에 넣습니다.
-
-```bash
-npx hardhat keystore set SEPOLIA_RPC_URL
-npx hardhat keystore set SEPOLIA_PRIVATE_KEY
-```
-
-| 명령 | 내용 |
-|---|---|
-| `npm run deploy:sepolia` | Ignition으로 배포 (배포 ID `sepolia-v2`, signer는 `ignition/parameters.json`) |
-| `npm run register:sepolia` | `backend/data`의 명소를 `registerLocations`로 등록 (regionId = regions.json 순서 + 1). 이미 같은 지역에 등록된 명소는 건너뜀 |
-| `npm run check:sepolia` | 읽기 전용 점검: signer, owner, paused, 지역별 마스크 |
-| `npm run export:shared` | 배포 기록에서 `shared/TravelLog.json`, `TravelLog.abi.json` 생성 (`DEPLOYMENT_ID`, 기본 `sepolia-v2`) |
-
-이미 배포된 v2를 그대로 쓴다면 배포·등록 단계는 필요 없습니다. 배포 순서와 주의점은 `contracts/README.md`에 있습니다.
-
-### 8-2. 백엔드 (`backend/`)
-
-```bash
-cd backend
-npm install
-npm run dev      # tsx watch, http://localhost:4000
-# 또는
-npm run build && npm start
-```
-
-환경변수는 `backend/.env`가 있으면 그 파일을, 없으면 저장소 루트 `.env`를 읽습니다. 예시 파일은 `backend/.env.example`, `.env.example`입니다.
-
-| 이름 | 필수 | 설명 |
-|---|---|---|
-| `SIGNER_PRIVATE_KEY` | 체크인에 필수 | 방문 서명 키. 주소가 컨트랙트 `signer`와 같아야 함 (시작할 때 자동 비교) |
-| `PINATA_JWT` | 사진 업로드에 필수 | Pinata API JWT. 없으면 `/upload`가 500 |
-| `PINATA_GATEWAY` | 선택 | Pinata 게이트웨이 도메인 (`https://` 없이) |
-| `RPC_URL` | 선택 | 혜택 검증의 `hasVisited` 조회와 시작 점검용 Sepolia RPC. 기본 publicnode |
-| `PORT` | 선택 | 기본 4000 |
-| `CORS_ORIGIN` | 선택 | 추가로 허용할 프론트 주소. `http://localhost:3000`, `http://127.0.0.1:3000`은 항상 허용 |
-| `UPLOAD_RATE_LIMIT_WINDOW_MS`, `UPLOAD_RATE_LIMIT_MAX` | 선택 | `/upload` 제한. 기본 IP당 10분에 5회 |
-| `CONTRACT_ADDRESS`, `CHAIN_ID` | 선택 | `shared/TravelLog.json` 값을 덮어씀 (시작 로그에 경고) |
-| `KAKAO_REST_KEY` | 스크립트 전용 | `npm run verify:locations`(명소 좌표 점검)에서만 사용 |
-
-서버를 시작하면 서명 키와 온체인 signer가 같은지, 온체인 명소 등록이 `locations.json`과 같은지 점검해 로그로 남깁니다.
-
-**API**
-
-| 메서드 | 경로 | 설명 |
-|---|---|---|
-| GET | `/locations` | 명소 목록 |
-| GET | `/regions` | 지역 목록 (regionId, 명소 수, 지도 중심·레벨) |
-| POST | `/verify-visit` | GPS 검증 후 `{nonce, deadline, signature}` |
-| POST | `/upload` | 사진 업로드 → `{cid}` |
-| GET | `/partners` | 제휴 업체 목록 |
-| GET | `/benefits/challenge` | 혜택용 일회용 서명 메시지 (5분 유효) |
-| POST | `/benefits/verify` | 서명·하루 제한·`hasVisited` 확인 후 6자리 코드 |
-
-전체 API에 IP당 1분 60회 제한이 걸려 있습니다.
-
-### 8-3. 프론트엔드 (`frontend/`)
-
-```bash
-cd frontend
-npm install
-npm run dev      # http://localhost:3000
-```
-
-환경변수는 `frontend/.env.local`에 넣습니다(예시: `frontend/.env.local.example`).
-
-| 이름 | 설명 |
-|---|---|
-| `NEXT_PUBLIC_BACKEND_URL` | 백엔드 주소. 기본 `http://localhost:4000` |
-| `NEXT_PUBLIC_KAKAO_KEY` | Kakao 지도 JavaScript 키. 없으면 지도 SDK를 불러오지 않음 |
-| `NEXT_PUBLIC_PINATA_GATEWAY` | 사진 표시용 게이트웨이 도메인 (`https://{값}/ipfs/{cid}`) |
-| `NEXT_PUBLIC_RPC_URL` | 컨트랙트 조회·영수증 대기용 Sepolia RPC. 없으면 viem 기본 공용 RPC |
-| `NEXT_PUBLIC_LOGS_RPC_URL` | 피드 이벤트(`getLogs`) 조회용 RPC. 기본 publicnode |
-| `NEXT_PUBLIC_DEMO_MODE` | `true`면 데모 위치 사용 가능 |
-| `NEXT_PUBLIC_CONTRACT_ADDRESS`, `NEXT_PUBLIC_DEPLOY_BLOCK` | `shared/TravelLog.json` 값을 덮어씀 (콘솔 경고) |
-
-브라우저에 MetaMask가 있어야 하고, 지갑을 Sepolia 네트워크로 두고 Sepolia ETH로 가스비를 냅니다. 피드는 지갑 없이도 볼 수 있습니다.
-
-### 8-4. 데모 모드
-
-`NEXT_PUBLIC_DEMO_MODE=true`로 프론트를 실행하면 지도의 내 위치 버튼 옆에 "데모" 칩이 생기고, 체크인 화면에서 명소 좌표를 내 위치로 쓸 수 있습니다. 데모 위치는 `logtrip_mock_coords`(로컬 저장소)와 `?mockLat=&mockLng=`로 지도와 체크인이 함께 씁니다. 이 값이 `false`거나 없으면 두 화면 모두 이 값들을 무시하고 실제 GPS만 씁니다.
-
-데모 모드는 프론트에서만 동작합니다. 백엔드는 받은 좌표로 똑같이 거리를 검증하고 서명하며, 컨트랙트에도 실제로 기록됩니다.
-
-## 9. 테스트
-
-| 패키지 | 개수 | 명령 |
-|---|---|---|
-| contracts | 21개 (`TravelLog.ts` 20, `BackendIntegration.ts` 1) | `cd contracts && npx hardhat test` |
-| backend | 33개 (`api` 5, `benefits` 11, `data` 9, `upload` 8) | `cd backend && npm test` |
-
-- 컨트랙트 테스트: 정상 기록, `shared` 저장, 사진 없는 기록, 미등록·범위 밖 명소, 지역 완성 이벤트, 재방문, 진행도·마스터, 지역 재등록, 일시정지, Ownable2Step, 권한, `setSigner`, 잘못된·형식 오류·만료·재사용·타인 서명 거부, 이벤트 필터링.
-- `BackendIntegration.ts`는 `backend/dist/app.js`를 import하므로, 백엔드 코드를 바꿨다면 먼저 `backend`에서 `npm run build`를 실행하세요.
-- 프론트엔드 테스트는 없습니다(`npm run lint`만 있음).
-
-## 10. 가스 비교 (v1 → v2)
-
-`recordVisit`의 `gasUsed`를 로컬 Hardhat 네트워크(기본 컴파일 프로필)에서 같은 조건으로 측정했습니다. 한 줄 기록은 20자(46바이트), 사진은 59자 CIDv1입니다. 측정 스크립트는 `contracts/scripts/measure-gas.ts`이고, 결과 기록(`gas-v1.txt`, `gas-v2.txt`)과 v1 측정 스크립트는 커밋 `94edeb1`의 `docs/ppt/`에 있습니다.
-
-| 경우 | 사진 | v1 | v2 | 차이 |
-|---|---|---:|---:|---:|
-| 첫 방문 | 있음 | 285,870 | 271,715 | −14,155 (−5.0%) |
-| | 없음 | 220,042 | 205,887 | −14,155 (−6.4%) |
-| 두 번째 방문 (다른 명소) | 있음 | 268,770 | 237,515 | −31,255 (−11.6%) |
-| | 없음 | 202,930 | 171,675 | −31,255 (−15.4%) |
-| 같은 명소 재방문 | 있음 | 248,870 | 232,281 | −16,589 (−6.7%) |
-| | 없음 | 183,030 | 166,441 | −16,589 (−9.1%) |
-| 지역을 완성하는 방문 | 있음 | 268,770 | 239,059 | −29,711 (−11.1%) |
-| | 없음 | 202,942 | 173,231 | −29,711 (−14.6%) |
-
-v2는 `shared` 저장, 지역 판정, `RegionCompleted` 이벤트가 더해졌는데도 모든 경우에 덜 씁니다. 주요 이유는 `locationId`·`timestamp`·`shared`를 한 슬롯에 묶은 구조체와, 명소별 `mapping(uint256 => bool)` 대신 지갑당 `uint256` 비트맵 하나를 쓰는 방문 표시입니다. v1에는 지역 개념이 없어서 v1의 "지역을 완성하는 방문"은 새 명소 방문과 같은 동작입니다.
-
-## 11. 알려진 한계
-
-- **클라이언트 GPS 위조.** 백엔드는 브라우저가 보낸 `lat`, `lng`를 그대로 믿고 거리만 계산합니다. 브라우저 위치를 조작하거나 API를 직접 호출하면 현장에 없어도 서명을 받을 수 있습니다. 데모 모드도 같은 원리입니다.
-- **사용자가 가스비 부담.** 체크인마다 사용자가 MetaMask로 `recordVisit` 트랜잭션을 보내고 가스비를 냅니다(위 측정 기준 약 17만~29만 gas). 지갑과 테스트 ETH가 없으면 도장을 받을 수 없습니다.
-- **업로드 엔드포인트.** `POST /upload`는 인증 없이 열려 있어서, IP당 10분 5회·5MB 제한 안에서는 누구나 public IPFS에 이미지를 올릴 수 있습니다. 올린 사진은 public IPFS에 남습니다.
-- **서명 키 단일 장애점.** 모든 방문 서명이 백엔드의 `SIGNER_PRIVATE_KEY` 하나에서 나옵니다. 키가 유출되면 어떤 지갑이든 어느 명소든 기록할 수 있습니다. 대응 수단은 owner의 `pause()`와 `setSigner()`뿐이고, 이미 기록된 위조 방문은 되돌릴 수 없습니다.
-- **혜택 코드 위조.** 6자리 코드는 백엔드가 발급만 하고 저장하지 않으며, 가게가 코드를 확인하는 API가 없습니다. 가게는 손님 화면을 눈으로 보고 판단해야 하므로, 화면을 흉내 내면 구분하기 어렵습니다. 또 혜택 상태(챌린지, 하루 1회 기록)는 메모리에만 있어 서버를 재시작하면 초기화됩니다.
-
-## 12. 다음 버전 (v3) 예고
-
-10월 12일 멘토링 피드백을 반영해 v3에서는 구조를 바꿉니다. 도장은 매번 온체인에 쓰지 않고 서버 DB에 가볍게 저장하며(도장 증명용으로 하루 한 번 머클 루트만 온체인에 고정), 돈의 가치가 있는 쿠폰만 온체인에 올립니다. MetaMask 대신 카카오·구글 소셜 로그인으로 들어오고 지갑은 서버가 만들어 보관하며, 가스비는 운영자가 대납해 사용자는 지갑도 가스비도 몰라도 되게 합니다. 명소도 지금의 44곳 JSON에서 한국관광공사 TourAPI 기반의 전국 관광지와 축제로 넓힐 예정입니다. 설계 초안은 `docs/v3-design.md`에 있습니다.
+- 컨트랙트: [`0xD49e92b74c52E7B1eA5E1eB298a5a6E618b80609`](https://sepolia.etherscan.io/address/0xD49e92b74c52E7B1eA5E1eB298a5a6E618b80609) (Ethereum Sepolia)
+- 코드와 README 전문: 태그 [`v2.0`](https://github.com/Lee-hanil/logtrip/tree/v2.0)
+- v2 방문 기록은 v3로 옮기지 않았습니다.
