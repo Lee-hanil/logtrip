@@ -49,6 +49,8 @@ export function SwapSheet({ couponId, title, onDone }: { couponId: number; title
                 <span className="h-5 px-2 rounded-full border border-line flex items-center">{MERCHANT_CATEGORY_LABEL[c.merchant.category]}</span>
                 <span className="tabular-nums">{c.remaining}개 남음, {formatDate(c.redeemEndsAt)}까지 사용</span>
               </p>
+              {/* 버튼 안이라 링크 없이 주소만 (지도 링크는 쿠폰함에서) */}
+              <p className="text-xs text-muted break-keep">{c.merchant.address}</p>
             </button>
           </li>
         ))}

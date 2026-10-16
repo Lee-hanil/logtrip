@@ -349,11 +349,9 @@ describe("GET /regions", () => {
 });
 
 describe("DB 없이", () => {
-  it("장소 API는 503, v2 API는 그대로", async () => {
+  it("장소 API는 503", async () => {
     const app = createApp({ databaseUrl: "" });
     assert.equal((await request(app).get("/places").query({ bbox: SEOUL_BBOX })).status, 503);
     assert.equal((await request(app).get("/regions")).status, 503);
-    assert.equal((await request(app).get("/locations")).status, 200);
-    assert.equal((await request(app).get("/v2/regions")).status, 200);
   });
 });

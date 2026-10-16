@@ -68,7 +68,7 @@ export function createPlaceRouter({ db, now }: { db: Db | null; now: () => numbe
   // 이 라우터의 경로에만 적용 (router.use로 걸면 뒤에 오는 v2 경로까지 막힘)
   const requireDb = (_req: Request, res: Response, next: NextFunction) => {
     if (!db) {
-      res.status(503).json({ error: "장소 DB가 연결되지 않았어요. 백엔드 .env에 DATABASE_URL을 넣고 다시 시작하세요." });
+      res.status(503).json({ error: "지금은 장소를 불러올 수 없어요. 잠시 후 다시 시도해 주세요." });
       return;
     }
     next();

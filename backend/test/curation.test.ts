@@ -13,7 +13,7 @@ import {
   type Grade,
 } from "../src/services/curation.js";
 import type { FeaturedRules } from "../src/services/featured.js";
-import { getRegionMastery } from "../src/services/passport.js";
+import { regionStats } from "../src/services/badges.js";
 import { upsertPlaces, type PlaceFields } from "../src/services/placeSync.js";
 import { upsertSigungus } from "../src/services/sigungu.js";
 import { addPlace, resetPlaces, resetUsers, testDb } from "./helpers/testDb.js";
@@ -212,12 +212,12 @@ describe("선별 적용 (DB)", () => {
     assert.deepEqual([await reason(p.b.id), await reason(p.c.id)], [null, "not_curated"]);
   });
 
-  it("숨긴 곳은 지도·지역 개수·마스터 목표에서 빠지고, 상세는 hidden: true, 받은 도장은 그대로", async () => {
+  it("숨긴 곳은 지도·지역 개수·배지 기준에서 빠지고, 상세는 hidden: true, 받은 도장은 그대로", async () => {
     const p = await seed();
     const user = await testDb.user.create({ data: { provider: "kakao", providerUserId: "k1", nickname: "여행자" } });
     await testDb.stamp.create({ data: { userId: user.id, placeId: p.c.id, kstDate: new Date("2026-10-12T00:00:00Z"), distanceMeter: 5, memo: "" } });
-    const masteryBefore = (await getRegionMastery(testDb, user.id, 10)).find((r) => r.code === "50")!;
-    assert.equal(masteryBefore.target, 5); // S·B·C·필수·축제
+    const before = (await regionStats(testDb, user.id, [])).find((r) => r.code === "50")!;
+    assert.deepEqual([before.places, before.stamped], [4, 1]); // 관광지 S·B·C·필수 (축제는 기준에 안 넣음)
 
     await applyCuration(testDb, cfg(2), FEATURED);
 
@@ -229,8 +229,9 @@ describe("선별 적용 (DB)", () => {
     const regions = await request(app).get("/regions");
     assert.equal(regions.body.find((r: any) => r.code === "50").placeCount, 3);
 
-    const mastery = (await getRegionMastery(testDb, user.id, 10)).find((r) => r.code === "50")!;
-    assert.deepEqual([mastery.target, mastery.stampedPlaces], [3, 1]);
+    // 숨긴 C의 도장은 진행도에 안 셈 (100%를 넘지 않게)
+    const after = (await regionStats(testDb, user.id, [])).find((r) => r.code === "50")!;
+    assert.deepEqual([after.places, after.stamped], [2, 0]);
     assert.equal(await testDb.stamp.count({ where: { placeId: p.c.id } }), 1);
 
     const detail = await request(app).get(`/places/${p.c.id}`);

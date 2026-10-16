@@ -49,6 +49,13 @@ function positiveIntEnv(name: string, fallback: number): number {
   return Number.isInteger(value) && value > 0 ? value : fallback;
 }
 
+// 0 이상 정수 환경변수 (0이면 끄기)
+function nonNegativeIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  const value = Number(raw);
+  return raw && Number.isInteger(value) && value >= 0 ? value : fallback;
+}
+
 // 0~1 사이 숫자 환경변수 (사진 판정 기준값)
 function ratioEnv(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -68,6 +75,8 @@ export const config = {
   frontendUrl: (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, ""),
   kakaoClientId: process.env.KAKAO_CLIENT_ID || "",
   kakaoClientSecret: process.env.KAKAO_CLIENT_SECRET || "",
+  // 가게 주소 → 좌표 (카카오 로컬 API, REST API 키). 없으면 주소 텍스트만 저장
+  kakaoRestApiKey: process.env.KAKAO_REST_API_KEY || "",
   googleClientId: process.env.GOOGLE_CLIENT_ID || "",
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
   // 구글 로그인 + 인증된 이메일이 여기 있으면 admin (쉼표 구분)
@@ -82,8 +91,8 @@ export const config = {
     windowMs: positiveIntEnv("CHECKIN_RATE_LIMIT_WINDOW_MS", 10 * 60 * 1000),
     limit: positiveIntEnv("CHECKIN_RATE_LIMIT_MAX", 10),
   },
-  // 지역 마스터: 한 지역에서 서로 다른 장소 N곳 (장소가 N보다 적은 지역은 전부)
-  regionMasterCount: positiveIntEnv("REGION_MASTER_COUNT", 10),
+  // 첫 도장 환영 발자국 (한 사람당 한 번, 0이면 끔). 배지 규칙은 data/badges.json
+  welcomeFootprints: nonNegativeIntEnv("WELCOME_FOOTPRINTS", 2),
   // 사진 판정 (설계 4장). 기준값은 npm run photo:score로 실제 사진을 보고 조정
   photoCheck: {
     // 기준 사진과 CLIP 코사인 유사도가 이 값 이상이면 통과
@@ -121,7 +130,7 @@ export const config = {
   couponCost: {
     LIGHT: positiveIntEnv("COUPON_COST_LIGHT", 3),
     MEAL: positiveIntEnv("COUPON_COST_MEAL", 6),
-    STAY: positiveIntEnv("COUPON_COST_STAY", 12),
+    STAY: positiveIntEnv("COUPON_COST_STAY", 10),
   },
   // 쿠폰 사용(소각)은 REDEEMER 키로 따로 보냄 (MINTER와 nonce 분리)
   redeemerPrivateKey: process.env.REDEEMER_PRIVATE_KEY || "",

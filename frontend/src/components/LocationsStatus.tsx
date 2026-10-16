@@ -28,7 +28,7 @@ export function LocationsStatus({
       className={`flex flex-col items-center justify-center gap-3 text-center ${className}`}
     >
       <p className="text-sm text-ink max-w-[40ch] leading-relaxed">
-        명소 목록을 불러오지 못했어요. 백엔드 서버가 켜져 있는지 확인하고 다시 시도해 주세요.
+        명소 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.
       </p>
       <button
         type="button"

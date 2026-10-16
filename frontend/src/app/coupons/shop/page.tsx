@@ -10,6 +10,7 @@ import { PageContainer } from "@/components/shell/PageContainer";
 import { useClaimCoupon, useCouponOp, useCouponShop } from "@/hooks/useCoupons";
 import { useSession } from "@/hooks/useSession";
 import { ApiError } from "@/utils/api";
+import { MerchantInfo } from "@/components/coupons/MerchantInfo";
 import { MERCHANT_CATEGORY_LABEL, SHOP_REASON_TEXT, TIER_LABEL, formatDate } from "@/utils/merchant";
 
 /** 쿠폰 티켓: 왼쪽 등급 띠, 가운데 가게와 혜택, 점선 절취선 오른쪽에 필요 발자국과 버튼 */
@@ -54,6 +55,7 @@ function CouponCard({
         <p className="text-xs text-muted tabular-nums">
           {campaign.remaining}개 남음, {formatDate(campaign.redeemEndsAt)}까지 사용
         </p>
+        <MerchantInfo merchant={campaign.merchant} className="pt-1" />
       </div>
       <div className="w-[112px] shrink-0 border-l-2 border-dashed border-line p-3 flex flex-col items-center justify-center gap-2 text-center">
         <span className="inline-flex items-center gap-1 text-lg font-extrabold text-ink tabular-nums">

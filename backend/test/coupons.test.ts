@@ -227,19 +227,26 @@ describe("쿠폰 받기", () => {
     assert.equal(await testDb.couponOp.count(), 0);
   });
 
-  it("SPECIAL 조건(지역 마스터) 미달이면 403, 채우면 받음", async () => {
-    const { app } = setup({ masterCount: 1 });
+  it("SPECIAL 조건(지역 마스터 배지) 미달이면 403, 배지를 받았으면 받음", async () => {
+    const { app } = setup();
     const user = await makeUser();
     await earn(user.id, 20);
     const campaign = await liveCampaign({ tier: "SPECIAL", cost: 9, condition: { type: "region_master", regionCode: "50" } });
     const no = await claim(app, user.cookie, campaign.id, "key-00000001");
     assert.equal(no.status, 403);
     assert.equal(no.body.code, "CONDITION_NOT_MET");
+    // 도장만으로는 안 되고(판정은 체크인 때), 저장된 마스터 배지가 기준
     const jeju = await addPlace({ name: "한라산", lat: 33.36, lng: 126.53, regionCode: "50" });
     await testDb.stamp.create({ data: { userId: user.id, placeId: jeju.id, kstDate: new Date("2026-10-13T00:00:00Z"), distanceMeter: 3, memo: "" } });
+    assert.equal((await claim(app, user.cookie, campaign.id, "key-00000005")).body.code, "CONDITION_NOT_MET");
+    await testDb.userBadge.create({ data: { userId: user.id, kind: "region", regionCode: "50", tier: "explorer", ruleVersion: 1 } });
+    assert.equal((await claim(app, user.cookie, campaign.id, "key-00000006")).body.code, "CONDITION_NOT_MET");
+    await testDb.userBadge.create({ data: { userId: user.id, kind: "region", regionCode: "50", tier: "master", ruleVersion: 1 } });
     const shop = await request(app).get("/coupons/shop").set("Cookie", user.cookie);
     assert.equal(shop.body.campaigns[0].claimable, true);
     assert.equal(shop.body.campaigns[0].condition.regionName, "제주");
+    // 쿠폰 화면의 가게 위치 (주소·전화·좌표, 좌표를 못 찾았으면 null)
+    assert.deepEqual(Object.keys(shop.body.campaigns[0].merchant).sort(), ["address", "category", "lat", "lng", "name", "phone"]);
     assert.equal((await claim(app, user.cookie, campaign.id, "key-00000002")).status, 202);
   });
 

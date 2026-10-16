@@ -4,7 +4,6 @@ import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 
 import { config } from "./config.js";
-import { loadData, toRegionId } from "./data.js";
 import { createDb, type Db } from "./db.js";
 import { createPlaceRouter } from "./routes/places.js";
 import { createAuthRouter } from "./routes/auth.js";
@@ -23,6 +22,8 @@ import { createCouponRouter } from "./routes/coupons.js";
 import { createRedemptionRouter } from "./routes/redemptions.js";
 import { createAnchorRouter } from "./routes/anchors.js";
 import type { AnchorChain } from "./services/anchorChain.js";
+import { defaultBadgeRules, type BadgeRules } from "./services/badges.js";
+import { createKakaoGeocoder, type GeocodeFn } from "./services/geocode.js";
 
 export interface AppDeps {
   // 테스트에서 만료/날짜 변경을 재현하기 위한 시계 (ms)
@@ -43,6 +44,10 @@ export interface AppDeps {
   redeemQueue?: { kick(): void };
   // StampAnchor 읽기 (도장 검증하기). 없으면 검증하기는 503, 테스트는 가짜를 주입
   anchorChain?: AnchorChain;
+  // 배지 규칙 (기본은 data/badges.json + place-grades.json). 테스트는 작은 규칙을 주입
+  badgeRules?: BadgeRules;
+  // 가게 주소 → 좌표. 없으면 KAKAO_REST_API_KEY로 카카오 로컬 API, 키도 없으면 주소만 저장
+  geocode?: GeocodeFn | null;
 }
 
 export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps = {}) {
@@ -57,6 +62,9 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
         })
       : null);
   const db = deps.db ?? (activeConfig.databaseUrl ? createDb(activeConfig.databaseUrl) : null);
+  const badgeRules = deps.badgeRules ?? defaultBadgeRules();
+  const geocode =
+    deps.geocode !== undefined ? deps.geocode : activeConfig.kakaoRestApiKey ? createKakaoGeocoder(activeConfig.kakaoRestApiKey) : null;
   // 모델은 처음 쓸 때 불러옴 (서버는 index.ts에서 미리 불러 둠)
   const photoCheck = {
     analyzer: deps.photoAnalyzer ?? createClipAnalyzer(),
@@ -93,7 +101,9 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
         if (!origin || allowedOrigins.includes(origin)) {
           callback(null, true);
         } else {
-          callback(new Error(`CORS: ${origin}은 허용된 주소가 아니에요. 백엔드 CORS_ORIGIN에 이 주소를 넣으세요.`));
+          // 설정 이름은 서버 로그에만
+          console.warn(`[cors] ${origin}은 허용된 주소가 아니에요. CORS_ORIGIN에 이 주소를 넣으세요.`);
+          callback(new Error("CORS: 허용되지 않은 주소에서 온 요청이에요."));
         }
       },
       credentials: true,
@@ -113,25 +123,6 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
   // 세션 쿠키가 있으면 res.locals.user에 사용자를 읽어 둠
   app.use(loadSession({ db, now }));
 
-  // v2 data/locations.json, regions.json, partners.json 로드 (7단계에서 제거)
-  const { locations, regions, partners } = loadData();
-
-  // 1. GET /locations - v2 명소 목록. 프론트는 더 쓰지 않으며 7단계에서 제거
-  app.get("/locations", (_req: Request, res: Response) => {
-    res.json(locations);
-  });
-
-  // 1-1. GET /v2/regions - v2 지역 목록 (온체인 regionId, 명소 수). 프론트는 더 쓰지 않으며 7단계에서 제거
-  app.get("/v2/regions", (_req: Request, res: Response) => {
-    res.json(
-      regions.map((region, index) => ({
-        ...region,
-        regionId: toRegionId(index),
-        locationCount: locations.filter((loc) => loc.region === region.name).length,
-      }))
-    );
-  });
-
   // v3: GET /places, GET /places/:id, GET /regions (PostgreSQL)
   app.use(createPlaceRouter({ db, now }));
 
@@ -147,7 +138,7 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
       masterKey: parseMasterKey(activeConfig.walletMasterKey),
     })
   );
-  app.use(createMerchantRouter({ db }));
+  app.use(createMerchantRouter({ db, geocode }));
 
   // v3: 체크인(/check-ins), 여권(/me/*), 피드(/places/:id/feed)
   app.use(
@@ -158,7 +149,8 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
       photoCheck,
       retakeMax: activeConfig.photoRetakeMax,
       recheckIntervalMs: activeConfig.photoRecheckIntervalMs,
-      regionMasterCount: activeConfig.regionMasterCount,
+      welcomeFootprints: activeConfig.welcomeFootprints,
+      badgeRules,
       checkInRateLimit: activeConfig.checkInRateLimit,
     })
   );
@@ -180,7 +172,6 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
     createCouponRouter({
       db,
       now,
-      masterCount: activeConfig.regionMasterCount,
       couponEnabled: Boolean(deps.couponQueue),
       kickQueue,
       claimRateLimit: activeConfig.claimRateLimit,
@@ -195,16 +186,6 @@ export function createApp(customConfig?: Partial<typeof config>, deps: AppDeps =
       redeemRateLimit: activeConfig.redeemRateLimit,
     })
   );
-
-  // 1-2. GET /partners - v2 제휴업체 목록. 프론트는 더 쓰지 않으며 7단계에서 제거
-  app.get("/partners", (_req: Request, res: Response) => {
-    res.json(
-      partners.map((partner) => ({
-        ...partner,
-        locationName: locations.find((loc) => loc.id === partner.locationId)?.name ?? null,
-      }))
-    );
-  });
 
   // 에러 핸들러
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

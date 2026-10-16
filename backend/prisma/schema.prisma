@@ -38,6 +38,15 @@ enum LedgerKind {
   spend
   // 개발 전용 테스트 지급 (npm run dev:grant-footprints, production에서는 거부)
   dev_grant
+  // 첫 도장 환영 발자국 (한 사람당 한 번, grant_key = "welcome:<userId>")
+  welcome
+}
+
+// 배지 종류: 시·도 단계(첫발·탐험가·마스터), 시·군·구 마스터, 전국 일주. 규칙은 data/badges.json
+enum BadgeKind {
+  region
+  sigungu
+  nationwide
 }
 
 enum MerchantStatus {
@@ -126,6 +135,7 @@ model User {
   couponOps CouponOp[]
   coupons   CouponEvent[]
   ownedCoupons Coupon[]
+  badges    UserBadge[]
 
   @@unique([provider, providerUserId])
   @@map("users")
@@ -271,6 +281,26 @@ model Stamp {
   @@map("stamps")
 }
 
+// 받은 배지. 한 번 받으면 규칙이나 장소가 바뀌어도 지우지 않음. 판정은 체크인 직후와 npm run badges:backfill
+model UserBadge {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind        BadgeKind
+  // 시·도 코드 (전국 일주는 '')
+  regionCode  String    @default("") @map("region_code")
+  // 시 단위 시·군·구 코드 (시·군·구 마스터만, 나머지는 '')
+  sigunguCode String    @default("") @map("sigungu_code")
+  // region: starter | explorer | master, sigungu: master, nationwide: complete
+  tier        String
+  earnedAt    DateTime  @default(now()) @map("earned_at")
+  // 받을 때의 data/badges.json ruleVersion
+  ruleVersion Int       @map("rule_version")
+
+  @@unique([userId, kind, regionCode, sigunguCode, tier])
+  @@map("user_badges")
+}
+
 // 장소 기준 사진(TourAPI 대표 이미지) 임베딩 캐시. URL이나 모델이 바뀌면 다시 계산
 model PlaceEmbedding {
   placeId   Int      @id @map("place_id")
@@ -309,6 +339,8 @@ model FootprintLedger {
   // 쿠폰 받기 확정(spend)은 작업당 한 번만
   couponOpId Int?       @unique @map("coupon_op_id")
   couponOp   CouponOp?  @relation(fields: [couponOpId], references: [id])
+  // 한 번만 주는 지급 (환영 발자국 "welcome:<userId>"). 도장·쿠폰과 상관없는 적립의 중복을 DB가 막음
+  grantKey   String?    @unique @map("grant_key")
   createdAt  DateTime   @default(now()) @map("created_at")
 
   @@index([userId])
@@ -327,6 +359,9 @@ model Merchant {
   phone        String
   regionCode   String?        @map("region_code")
   region       Region?        @relation(fields: [regionCode], references: [code])
+  // 신청 주소를 카카오 로컬 API로 찾은 좌표 (못 찾으면 null, 주소 텍스트만)
+  lat          Float?
+  lng          Float?
   placeId      Int?           @map("place_id")
   place        Place?         @relation(fields: [placeId], references: [id])
   status       MerchantStatus @default(pending)

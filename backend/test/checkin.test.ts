@@ -352,46 +352,28 @@ describe("발자국 원장", () => {
 });
 
 describe("여권과 피드", () => {
-  it("지역 마스터: 서로 다른 장소 N곳, 장소가 N보다 적은 지역은 전부", async () => {
-    const { app, clock } = setup({ masterCount: 2 });
+  it("여권: 장소별 방문 수, 시·도 16곳 진행도, 숨긴 장소 표시 (배지 규칙은 badges.test.ts)", async () => {
+    const { app, clock } = setup();
     const user = await makeUser();
-    const seoul = [await addPlace({ name: "서울1", ...at(0) }), await addPlace({ name: "서울2", ...at(1) }), await addPlace({ name: "서울3", ...at(2) })];
+    const seoul = await addPlace({ name: "서울1", ...at(0) });
     const jeju = await addPlace({ name: "한라산", lat: 33.36, lng: 126.53, regionCode: "50" });
-
-    await checkIn(app, user.cookie, { placeId: seoul[0].id, ...at(0) });
+    await checkIn(app, user.cookie, { placeId: seoul.id, ...at(0) });
     clock.now += DAY_MS;
-    await checkIn(app, user.cookie, { placeId: seoul[0].id, ...at(0) }); // 같은 장소는 한 곳으로 셈
-    let passport = (await request(app).get("/me/passport").set("Cookie", user.cookie)).body;
-    let region = (code: string) => passport.regions.find((r: any) => r.code === code);
-    assert.deepEqual(region("11"), { code: "11", shortName: "서울", stampedPlaces: 1, target: 2, mastered: false });
-
-    await checkIn(app, user.cookie, { placeId: seoul[1].id, ...at(1) });
+    await checkIn(app, user.cookie, { placeId: seoul.id, ...at(0) }); // 같은 장소는 한 곳으로 셈
     await checkIn(app, user.cookie, { placeId: jeju.id, lat: 33.36, lng: 126.53 });
-    passport = (await request(app).get("/me/passport").set("Cookie", user.cookie)).body;
-    assert.equal(region("11").mastered, true);
-    assert.deepEqual(region("50"), { code: "50", shortName: "제주", stampedPlaces: 1, target: 1, mastered: true });
-    assert.deepEqual(region("26"), { code: "26", shortName: "부산", stampedPlaces: 0, target: 0, mastered: false });
-    assert.equal(passport.regions.length, 16);
-    assert.deepEqual(passport.totals, { stamps: 4, places: 3, masteredRegions: 2 });
-    const first = passport.places.find((p: any) => p.placeId === seoul[0].id);
-    assert.equal(first.visits, 2);
-    assert.equal(first.latestPhotoCid, null);
-  });
-
-  it("지역 마스터 목표 수는 숨기지 않은 장소 기준, 숨기기 전에 받은 도장은 계속 셈", async () => {
-    const { app } = setup({ masterCount: 10 });
-    const user = await makeUser();
-    const jeju = await addPlace({ name: "한라산", lat: 33.36, lng: 126.53, regionCode: "50" });
-    await addPlace({ name: "숨긴 제주", lat: 33.4, lng: 126.6, regionCode: "50", hidden: true });
-    await checkIn(app, user.cookie, { placeId: jeju.id, lat: 33.36, lng: 126.53 });
-    await testDb.place.update({ where: { id: jeju.id }, data: { hidden: true, hiddenReason: "no_image" } });
-    await addPlace({ name: "오름", lat: 33.45, lng: 126.7, regionCode: "50" });
+    await testDb.place.update({ where: { id: jeju.id }, data: { hidden: true, hiddenReason: "not_curated" } });
 
     const passport = (await request(app).get("/me/passport").set("Cookie", user.cookie)).body;
-    const region = passport.regions.find((r: any) => r.code === "50");
-    // 보이는 장소는 오름 1곳 → 목표 1, 숨긴 한라산 도장으로 이미 1곳
-    assert.deepEqual(region, { code: "50", shortName: "제주", stampedPlaces: 1, target: 1, mastered: true });
-    assert.equal(passport.places[0].name, "한라산");
+    assert.equal(passport.regions.length, 16);
+    const region = (code: string) => passport.regions.find((r: any) => r.code === code);
+    assert.deepEqual([region("11").places, region("11").stamped], [1, 1]);
+    // 숨긴 한라산은 기준에도 진행도에도 안 들어감
+    assert.deepEqual([region("50").places, region("50").stamped, region("50").tiers], [0, 0, []]);
+    assert.equal(passport.totals.stamps, 3);
+    assert.equal(passport.totals.places, 2);
+    const first = passport.places.find((p: any) => p.placeId === seoul.id);
+    assert.deepEqual([first.visits, first.latestPhotoCid, first.hidden], [2, null, false]);
+    assert.equal(passport.places.find((p: any) => p.placeId === jeju.id).hidden, true);
   });
 
   it("피드는 공개한 도장만 최신순, 로그인 없이 보이고 지갑·사용자 id는 없음", async () => {

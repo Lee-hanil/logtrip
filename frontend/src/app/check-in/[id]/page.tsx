@@ -9,6 +9,7 @@ import { type CheckInResult, type PlaceItem } from "@/types";
 import { BACKEND_URL } from "@/config/backend";
 import { DEMO_MODE, MOCK_COORDS_KEY } from "@/config/demo";
 import { CameraCapture } from "@/components/checkin/CameraCapture";
+import { MasterBadge, NationwideBadge } from "@/components/MasterBadge";
 import { PassportStamp } from "@/components/PassportStamp";
 import { RegionTag } from "@/components/RegionTag";
 import { FestivalBadge, formatFestivalPeriod } from "@/components/map/FestivalBadge";
@@ -72,7 +73,7 @@ function StepChips({ current }: { current: Step }) {
   );
 }
 
-/** 결과: 도장 slam + 발자국 +1 또는 못 받은 이유 + 오늘 남은 발자국 */
+/** 결과: 도장 slam + 발자국 +1 또는 못 받은 이유 + 첫 도장 환영 발자국 + 새 뱃지 + 오늘 남은 발자국 */
 function ResultView({ place, result }: { place: PlaceItem; result: CheckInResult }) {
   const timestamp = Math.floor(Date.parse(result.stamp.createdAt) / 1000);
   const message = footprintMessage(result.footprint.status, result.footprint.reason, result.photo.reason);
@@ -113,6 +114,40 @@ function ResultView({ place, result }: { place: PlaceItem; result: CheckInResult
               <p className="text-sm text-ink leading-relaxed">{message}</p>
             </div>
           )
+        )}
+
+        {result.welcome > 0 && (
+          <div className="rounded-btn bg-bg px-4 py-3 space-y-2">
+            <div
+              className="sticker mx-auto inline-flex items-center gap-2 h-10 px-4 rounded-full bg-lemon text-sm font-extrabold text-ink tabular-nums"
+              style={{ "--tilt": "2deg" } as React.CSSProperties}
+            >
+              <Footprints className="w-4 h-4" aria-hidden="true" />
+              환영 발자국 +{result.welcome}
+            </div>
+            <p className="text-sm text-ink">첫 도장을 축하해요! 쿠폰 받기에 보태 쓰세요.</p>
+          </div>
+        )}
+
+        {result.newBadges.length > 0 && (
+          <div className="rounded-card border border-line p-4 space-y-4">
+            <p className="text-base font-extrabold text-ink">새 뱃지를 받았어요!</p>
+            <div className="flex flex-wrap justify-center gap-4">
+              {result.newBadges.map((badge, i) =>
+                badge.kind === "nationwide" ? (
+                  <NationwideBadge key={`${badge.kind}:${badge.tier}`} title={badge.title} caption="전국을 누볐어요" />
+                ) : (
+                  <MasterBadge
+                    key={`${badge.kind}:${badge.regionCode}:${badge.sigunguCode}:${badge.tier}`}
+                    title={badge.title}
+                    caption={badge.kind === "sigungu" ? "시·군·구 뱃지" : "새 단계"}
+                    region={place.regionName}
+                    tilt={i % 2 === 0 ? -3 : 3}
+                  />
+                )
+              )}
+            </div>
+          </div>
         )}
 
         <div className="grid grid-cols-2 gap-3 text-left">

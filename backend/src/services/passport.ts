@@ -1,34 +1,6 @@
 import type { Db } from "../db.js";
+import { getBadgeProgress, type BadgeProgress, type BadgeRules } from "./badges.js";
 import { footprintBalance, footprintHeld, footprintToday, type FootprintToday } from "./checkin.js";
-
-export interface RegionMastery {
-  code: string;
-  shortName: string;
-  // 도장을 받은 서로 다른 장소 수
-  stampedPlaces: number;
-  // 마스터 기준: min(REGION_MASTER_COUNT, 지역 장소 수)
-  target: number;
-  mastered: boolean;
-}
-
-/**
- * 지역 마스터: 한 지역에서 서로 다른 장소(관광지·축제) masterCount곳에 도장을 받으면 마스터.
- * 장소가 masterCount보다 적은 지역은 전부. 목표 수는 숨기지 않은 장소 기준, 이미 받은 도장은 숨긴 장소여도 셈. 쿠폰 SPECIAL 조건도 이 함수로 계산합니다.
- */
-export async function getRegionMastery(db: Db, userId: number, masterCount: number): Promise<RegionMastery[]> {
-  const rows = await db.$queryRaw<{ code: string; short_name: string; place_count: bigint; stamped: bigint }[]>`
-    SELECT r.code, r.short_name,
-      (SELECT count(*) FROM places p WHERE p.region_code = r.code AND NOT p.hidden) AS place_count,
-      (SELECT count(DISTINCT s.place_id) FROM stamps s JOIN places p ON p.id = s.place_id
-        WHERE s.user_id = ${userId} AND p.region_code = r.code) AS stamped
-    FROM regions r
-    ORDER BY r.sort_order`;
-  return rows.map((row) => {
-    const target = Math.min(masterCount, Number(row.place_count));
-    const stampedPlaces = Number(row.stamped);
-    return { code: row.code, shortName: row.short_name, stampedPlaces, target, mastered: target > 0 && stampedPlaces >= target };
-  });
-}
 
 export interface PassportPlace {
   placeId: number;
@@ -42,17 +14,24 @@ export interface PassportPlace {
   footprint: boolean;
   // 가장 최근에 올라간 사진 (스티커 배경)
   latestPhotoCid: string | null;
+  // 지금은 지도에 없는 장소 (도장은 남지만 배지 진행도에는 안 셈)
+  hidden: boolean;
 }
 
 export interface Passport {
   places: PassportPlace[];
-  regions: RegionMastery[];
+  // 시·도별 배지 단계와 진행도 (보이는 관광지 기준)
+  regions: BadgeProgress["regions"];
+  sigungus: BadgeProgress["sigungus"];
+  nationwide: BadgeProgress["nationwide"];
+  badges: BadgeProgress["badges"];
   totals: { stamps: number; places: number; masteredRegions: number };
   // balance: 사용 가능 잔액(홀드 제외), held: 쿠폰 받기 중 홀드, pending: 사진 확인 중이라 아직 적립 전
   footprints: { balance: number; held: number; pending: number; today: FootprintToday };
 }
 
-export async function getPassport(db: Db, userId: number, nowMs: number, masterCount: number): Promise<Passport> {
+/** 여권: 장소별 도장, 받은 배지와 진행도, 발자국. 읽기만 함 (배지 판정은 체크인 때) */
+export async function getPassport(db: Db, userId: number, nowMs: number, badgeRules: BadgeRules): Promise<Passport> {
   const rows = await db.$queryRaw<
     {
       place_id: number;
@@ -64,12 +43,14 @@ export async function getPassport(db: Db, userId: number, nowMs: number, masterC
       last_at: Date;
       footprint: boolean;
       latest_photo_cid: string | null;
+      hidden: boolean;
     }[]
   >`
     SELECT p.id AS place_id, p.name, p.type::text AS type, p.region_code,
       count(*) AS visits, min(s.created_at) AS first_at, max(s.created_at) AS last_at,
       bool_or(s.footprint_status IN ('granted', 'pending')) AS footprint,
-      (array_agg(s.photo_cid ORDER BY s.created_at DESC) FILTER (WHERE s.photo_cid IS NOT NULL))[1] AS latest_photo_cid
+      (array_agg(s.photo_cid ORDER BY s.created_at DESC) FILTER (WHERE s.photo_cid IS NOT NULL))[1] AS latest_photo_cid,
+      p.hidden
     FROM stamps s JOIN places p ON p.id = s.place_id
     WHERE s.user_id = ${userId}
     GROUP BY p.id
@@ -85,16 +66,20 @@ export async function getPassport(db: Db, userId: number, nowMs: number, masterC
     lastStampedAt: row.last_at.toISOString(),
     footprint: row.footprint,
     latestPhotoCid: row.latest_photo_cid,
+    hidden: row.hidden,
   }));
-  const regions = await getRegionMastery(db, userId, masterCount);
+  const badges = await getBadgeProgress(db, userId, badgeRules);
 
   return {
     places,
-    regions,
+    regions: badges.regions,
+    sigungus: badges.sigungus,
+    nationwide: badges.nationwide,
+    badges: badges.badges,
     totals: {
       stamps: places.reduce((sum, p) => sum + p.visits, 0),
       places: places.length,
-      masteredRegions: regions.filter((r) => r.mastered).length,
+      masteredRegions: badges.regions.filter((r) => r.tier === "master").length,
     },
     footprints: {
       balance: await footprintBalance(db, userId),

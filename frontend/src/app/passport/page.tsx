@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { Footprints } from "lucide-react";
-import { type FootprintEntry, type MyStamp, type Passport, type PassportPlace } from "@/types";
+import { type FootprintEntry, type MyStamp, type Passport, type PassportPlace, type RegionProgress } from "@/types";
 import { BottomSheet } from "@/components/BottomSheet";
 import { MasterBadge, NationwideBadge } from "@/components/MasterBadge";
 import { RegionTag } from "@/components/RegionTag";
@@ -15,7 +15,6 @@ import { useSession } from "@/hooks/useSession";
 import { getRegionColor } from "@/theme/regions";
 import { FOOTPRINT_REASON_SHORT, PHOTO_REJECT_TEXT } from "@/utils/footprint";
 import { getPhotoUrl } from "@/utils/ipfs";
-import { NATIONWIDE_TARGET } from "@/utils/regions";
 
 function formatKoreanDate(iso: string): string {
   return new Date(iso).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" });
@@ -161,6 +160,7 @@ const LEDGER_LABEL: Record<FootprintEntry["kind"], string> = {
   earn: "적립",
   spend: "쿠폰 받음",
   dev_grant: "테스트 지급",
+  welcome: "첫 도장 환영",
 };
 
 /** 발자국: 잔액, 오늘 남은 수, 적립·사용 내역 */
@@ -238,18 +238,30 @@ function FootprintSection({ passport }: { passport: Passport }) {
   );
 }
 
-function PassportBody({ passport, onOpenPlace }: { passport: Passport; onOpenPlace: (id: number) => void }) {
-  const { regions, places, totals } = passport;
-  const mastered = regions.filter((r) => r.mastered);
-  const started = regions.filter((r) => r.stampedPlaces > 0);
-  const untouched = regions.filter((r) => r.stampedPlaces === 0 && r.target > 0);
-  const isNationwide = mastered.length >= NATIONWIDE_TARGET;
+// 꼭 가볼 명소 = 서버 등급 S·A (마스터 조건)
+function nextText(region: RegionProgress): string | null {
+  const next = region.next;
+  if (!next) return null;
+  const title = `${region.shortName} ${next.label}`;
+  if (next.remaining === 0 && next.remainingTop === 0) return `다음 도장을 찍으면 ${title} 뱃지를 받아요.`;
+  if (next.remaining === 0) return `꼭 가볼 명소 ${next.remainingTop}곳을 더 찍으면 ${title}예요.`;
+  const top = next.remainingTop > 0 ? ` 그중 꼭 가볼 명소 ${next.remainingTop}곳이 필요해요.` : "";
+  return `${next.remaining}곳 더 가면 ${title}예요.${top}`;
+}
 
-  // 아직 마스터가 아닌 지역 중 남은 곳이 가장 적은 지역
+function PassportBody({ passport, onOpenPlace }: { passport: Passport; onOpenPlace: (id: number) => void }) {
+  const { regions, places, totals, sigungus, nationwide } = passport;
+  // 도장이 있는 지역 (숨긴 장소·축제만 있어도 스티커는 보여 줌)
+  const started = regions.filter((r) => places.some((p) => p.regionCode === r.code));
+  const untouched = regions.filter((r) => !started.includes(r) && r.places > 0);
+  const tiered = regions.filter((r) => r.tier !== null);
+
+  // 다음 단계까지 남은 곳이 가장 적은 지역 (도장을 찍은 지역 중)
   const nextRegion = useMemo(() => {
-    const candidates = regions.filter((r) => !r.mastered && r.stampedPlaces > 0);
+    const candidates = regions.filter((r) => r.next && r.stamped > 0);
     if (candidates.length === 0) return null;
-    return candidates.reduce((best, r) => (r.target - r.stampedPlaces < best.target - best.stampedPlaces ? r : best));
+    const left = (r: RegionProgress) => Math.max(r.next!.remaining, r.next!.remainingTop);
+    return candidates.reduce((best, r) => (left(r) < left(best) ? r : best));
   }, [regions]);
 
   if (places.length === 0) {
@@ -266,6 +278,9 @@ function PassportBody({ passport, onOpenPlace }: { passport: Passport; onOpenPla
       </div>
     );
   }
+
+  const goal = nationwide.anyOf.map((c) => `${c.label} ${c.count}개`).join(" 또는 ");
+  const reached = nationwide.anyOf.map((c) => `${c.label} ${c.reached}개`).join(", ");
 
   return (
     <div className="space-y-5">
@@ -287,32 +302,80 @@ function PassportBody({ passport, onOpenPlace }: { passport: Passport; onOpenPla
 
       <FootprintSection passport={passport} />
 
-      {/* 뱃지: 마스터 뱃지와 다음 목표 */}
+      {/* 뱃지: 지역마다 받은 가장 높은 단계 + 전국 일주, 다음 목표 */}
       <section className="rounded-card bg-card border border-line p-4 space-y-4">
         <h2 className="text-base font-extrabold text-ink">뱃지</h2>
-        {mastered.length > 0 && (
+        {(tiered.length > 0 || nationwide.earnedAt) && (
           <div className="flex flex-wrap items-center gap-4 pt-1">
-            {isNationwide && <NationwideBadge completedCount={mastered.length} />}
-            {mastered.map((r) => (
-              <MasterBadge key={r.code} region={r.shortName} total={r.target} />
-            ))}
+            {nationwide.earnedAt && <NationwideBadge title={nationwide.title} caption={reached} />}
+            {tiered.map((r, i) => {
+              const tier = r.tiers.find((t) => t.tier === r.tier);
+              return (
+                <MasterBadge
+                  key={r.code}
+                  title={`${r.shortName} ${tier?.label ?? ""}`}
+                  caption={tier ? `${tier.need}곳 완성` : "받음"}
+                  region={r.shortName}
+                  tilt={i % 2 === 0 ? -3 : 2}
+                />
+              );
+            })}
           </div>
         )}
         <p className="text-sm text-muted leading-relaxed">
           {nextRegion
-            ? `${nextRegion.shortName}에서 ${nextRegion.target - nextRegion.stampedPlaces}곳만 더 가면 ${nextRegion.shortName} 마스터예요.`
-            : mastered.length === 0
-              ? "한 지역에서 서로 다른 장소의 도장을 모으면 마스터 뱃지를 받아요."
-              : "새 지역에서 도장을 모아 보세요."}{" "}
-          {!isNationwide && `마스터 뱃지 ${NATIONWIDE_TARGET}개를 모으면 전국 일주 뱃지가 붙어요.`}
+            ? `${nextRegion.shortName}에서 ${nextText(nextRegion)}`
+            : tiered.length === 0
+              ? "한 지역에서 서로 다른 장소의 도장을 모으면 첫발, 탐험가, 마스터 뱃지를 차례로 받아요."
+              : "새 지역에서 도장을 모아 보세요."}
         </p>
+        {!nationwide.earnedAt && (
+          <p className="text-sm text-muted leading-relaxed tabular-nums">
+            {goal}를 모으면 {nationwide.title} 뱃지가 붙어요. 지금 {reached}예요.
+          </p>
+        )}
       </section>
+
+      {/* 시·군·구 마스터: 도장을 찍은 곳과 받은 곳 */}
+      {sigungus.length > 0 && (
+        <section className="rounded-card bg-card border border-line p-4 space-y-3">
+          <div>
+            <h2 className="text-base font-extrabold text-ink">시·군·구 마스터</h2>
+            <p className="mt-1 text-xs text-muted">관광지가 많은 시·군·구에서 정해진 곳 수를 채우면 받아요.</p>
+          </div>
+          <ul className="divide-y divide-line border-t border-line">
+            {sigungus.map((s) => {
+              const regionName = regions.find((r) => r.code === s.regionCode)?.shortName ?? "";
+              const color = getRegionColor(regionName);
+              return (
+                <li key={`${s.regionCode}:${s.code}`} className="flex items-center gap-3 py-2.5 text-sm">
+                  <span className="w-2 h-2 shrink-0 rounded-full" style={{ backgroundColor: color.fill }} aria-hidden="true" />
+                  <span className="flex-1 min-w-0 truncate text-ink">
+                    {s.title}
+                    <span className="text-muted"> {regionName}</span>
+                  </span>
+                  {s.earnedAt ? (
+                    <span className="h-6 px-2 rounded-full bg-lemon text-[11px] font-extrabold text-ink flex items-center">받음</span>
+                  ) : (
+                    <span className="shrink-0 font-semibold text-ink tabular-nums">
+                      {s.stamped}/{s.need}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {/* 지역별 스티커 섹션 (서버의 지역 순서) */}
       {started.map((region) => {
         const color = getRegionColor(region.shortName);
         const regionPlaces = places.filter((p) => p.regionCode === region.code);
-        const ratio = region.target > 0 ? Math.min(1, region.stampedPlaces / region.target) : 0;
+        const goalNeed = region.next ? region.tiers.find((t) => t.tier === region.next!.tier)!.need : region.tiers.at(-1)?.need ?? 0;
+        const ratio = goalNeed > 0 ? Math.min(1, region.stamped / goalNeed) : 0;
+        const tierLabel = region.tiers.find((t) => t.tier === region.tier)?.label;
+        const hint = nextText(region);
         return (
           <section key={region.code} className="rounded-card bg-card border border-line p-4 sm:p-5 space-y-5">
             <div className="space-y-2.5">
@@ -324,17 +387,25 @@ function PassportBody({ passport, onOpenPlace }: { passport: Passport; onOpenPla
                   {region.shortName}
                 </h2>
                 <span className="flex items-center gap-2 text-sm font-semibold text-ink tabular-nums">
-                  {region.mastered && (
-                    <span className="h-6 px-2 rounded-full bg-lemon text-[11px] font-extrabold text-ink flex items-center">
-                      마스터
-                    </span>
+                  {tierLabel && (
+                    <span className="h-6 px-2 rounded-full bg-lemon text-[11px] font-extrabold text-ink flex items-center">{tierLabel}</span>
                   )}
-                  {Math.min(region.stampedPlaces, region.target)}/{region.target}
+                  {goalNeed > 0 && `${Math.min(region.stamped, goalNeed)}/${goalNeed}`}
                 </span>
               </div>
-              <div className="h-2 rounded-full overflow-hidden" style={{ backgroundColor: color.tint }} aria-hidden="true">
-                <div className="h-full rounded-full" style={{ width: `${Math.round(ratio * 100)}%`, backgroundColor: color.fill }} />
-              </div>
+              {goalNeed > 0 && (
+                <div className="h-2 rounded-full overflow-hidden" style={{ backgroundColor: color.tint }} aria-hidden="true">
+                  <div className="h-full rounded-full" style={{ width: `${Math.round(ratio * 100)}%`, backgroundColor: color.fill }} />
+                </div>
+              )}
+              <p className="flex flex-wrap items-center gap-2 text-xs text-muted leading-relaxed tabular-nums">
+                <span>{hint ?? (region.tier === "master" ? "이 지역 마스터를 모두 채웠어요." : "지금은 이 지역에 지도에 있는 관광지가 없어요.")}</span>
+                {region.festivalStamped > 0 && (
+                  <span className="h-5 px-2 rounded-full border border-line text-[11px] font-semibold text-ink flex items-center">
+                    축제 도장 +{region.festivalStamped}
+                  </span>
+                )}
+              </p>
             </div>
 
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-x-2 gap-y-5 justify-items-center">

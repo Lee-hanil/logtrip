@@ -6,6 +6,7 @@ import type { UploadToIpfsFn } from "./ipfs.js";
 import { kstDate } from "./places.js";
 import { DHASH_NEAR_DISTANCE, InvalidPhotoError, processPhoto, type ProcessedPhoto } from "./photo.js";
 import { checkPhoto, type PhotoCheckDeps, type PhotoVerdict, type RetakeReason } from "./photoCheck.js";
+import { awardBadges, type BadgeRules, type BadgeView } from "./badges.js";
 
 // 하루(KST) 발자국 상한. 인증 시점 기준으로 지급과 지급 대기를 함께 셈
 export const DAILY_FOOTPRINT_LIMIT = 6;
@@ -67,6 +68,9 @@ export interface CheckInDeps {
   retakeMax: number;
   // 분석 실패(pending) 뒤 첫 자동 재검사까지
   recheckIntervalMs: number;
+  // 첫 도장 환영 발자국 (0이면 안 줌)
+  welcomeFootprints: number;
+  badgeRules: BadgeRules;
 }
 
 export interface CheckInResult {
@@ -84,6 +88,10 @@ export interface CheckInResult {
   // status: granted(지급) | pending(사진 확인 중, 자동 재검사) | rejected(사진 판정 미지급) | none
   footprint: { status: FootprintStatus; granted: boolean; reason: FootprintReason | null };
   photo: { status: VerifyStatus | null; reason: VerifyReason | null; similarity: number | null; screenScore: number | null };
+  // 첫 도장 환영 발자국 (이번에 받았으면 그 수, 아니면 0). 하루 상한과 상관없음
+  welcome: number;
+  // 이번 도장으로 새로 받은 배지
+  newBadges: BadgeView[];
   today: FootprintToday;
   balance: number;
 }
@@ -188,7 +196,7 @@ function alreadyToday(): CheckInError {
 
 /**
  * 체크인. 검사 순서: 장소 → 숨긴 장소 → 축제 기간 → GPS 반경 → 오늘 이미 받음 → 사진 형식 → 사진 중복 → 사진 판정(유사도·화면)
- * → (재촬영 권유면 422로 끝) → IPFS 업로드 → (사용자 락 트랜잭션) 재방문 → 하루 상한 → 도장·원장 기록.
+ * → (재촬영 권유면 422로 끝) → IPFS 업로드 → (사용자 락 트랜잭션) 재방문 → 하루 상한 → 도장·원장 기록 → 첫 도장 환영 발자국 → 배지 판정.
  * 도장은 사진이 없거나 중복이어도 남고, 발자국은 사진이 통과해야 1개 (분석 실패면 보류 후 자동 재검사).
  */
 export async function checkIn(db: Db, deps: CheckInDeps, input: CheckInInput): Promise<CheckInResult> {
@@ -365,6 +373,18 @@ export async function checkIn(db: Db, deps: CheckInDeps, input: CheckInInput): P
         });
       }
 
+      // 첫 도장 환영 발자국: 사진·하루 상한과 상관없이 한 번. grant_key unique라 두 번 쌓이지 않음
+      let welcome = 0;
+      if (deps.welcomeFootprints > 0 && (await tx.stamp.count({ where: { userId: input.userId } })) === 1) {
+        const added = await tx.footprintLedger.createMany({
+          data: [{ userId: input.userId, kind: "welcome", amount: deps.welcomeFootprints, grantKey: `welcome:${input.userId}`, createdAt: new Date(nowMs) }],
+          skipDuplicates: true,
+        });
+        if (added.count > 0) welcome = deps.welcomeFootprints;
+      }
+
+      const newBadges = await awardBadges(tx, input.userId, nowMs, deps.badgeRules);
+
       return {
         stamp: {
           id: stamp.id,
@@ -384,6 +404,8 @@ export async function checkIn(db: Db, deps: CheckInDeps, input: CheckInInput): P
           similarity: verdict?.similarity ?? null,
           screenScore: verdict?.screenScore ?? null,
         },
+        welcome,
+        newBadges,
         today: await footprintToday(tx, input.userId, nowMs),
         balance: await footprintBalance(tx, input.userId),
       };

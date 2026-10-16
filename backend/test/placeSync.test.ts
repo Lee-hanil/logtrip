@@ -3,7 +3,7 @@ import { after, beforeEach, describe, it } from "node:test";
 
 import { applyFeaturedRule, loadFeaturedRules, notFeaturedReason, type FeaturedRules } from "../src/services/featured.js";
 import { linkLegacyLocations, nameSimilarity } from "../src/services/legacyLink.js";
-import { getRegionMastery } from "../src/services/passport.js";
+import { regionStats } from "../src/services/badges.js";
 import {
   estimateSync,
   hidePlacesWithoutImage,
@@ -422,15 +422,15 @@ describe("대표 명소 기준 (분류 화이트리스트 + 필수 명소)", () 
     assert.equal(await state(temple.id), null);
   });
 
-  it("숨긴 뒤 지역 마스터 목표 수는 보이는 장소 기준 (N=10, 장소가 적으면 전부)", async () => {
+  it("숨긴 뒤 배지 기준 장소 수는 보이는 관광지만", async () => {
     for (let i = 0; i < 4; i++) await addPlace({ name: `고궁${i}`, lat: 33.4, lng: 126.5, regionCode: "50", lclsSystm3: "HS010100" });
     for (let i = 0; i < 20; i++) await addPlace({ name: `절${i}`, lat: 33.4, lng: 126.5, regionCode: "50", lclsSystm3: "HS030100" });
     const user = await testDb.user.create({ data: { provider: "kakao", providerUserId: "k2", nickname: "여행자" } });
-    const before = (await getRegionMastery(testDb, user.id, 10)).find((r) => r.code === "50")!;
-    assert.equal(before.target, 10);
+    const before = (await regionStats(testDb, user.id, [])).find((r) => r.code === "50")!;
+    assert.equal(before.places, 24);
     await applyFeaturedRule(testDb, RULES);
-    const after = (await getRegionMastery(testDb, user.id, 10)).find((r) => r.code === "50")!;
-    assert.equal(after.target, 4);
+    const after = (await regionStats(testDb, user.id, [])).find((r) => r.code === "50")!;
+    assert.equal(after.places, 4);
   });
 });
 

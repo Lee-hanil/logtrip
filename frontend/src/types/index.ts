@@ -108,6 +108,16 @@ export interface MerchantApplication {
   reviewNote: string | null;
 }
 
+// 쿠폰 화면의 가게 위치. 좌표는 가게 신청 주소로 찾은 값 (못 찾았으면 null)
+export interface MerchantPlace {
+  name: string;
+  category: MerchantCategory;
+  address: string;
+  phone: string;
+  lat: number | null;
+  lng: number | null;
+}
+
 // GET /admin/merchants
 export interface AdminMerchant extends MerchantApplication {
   owner: { id: number; nickname: string };
@@ -163,7 +173,7 @@ export interface ShopCampaign {
   benefit: string;
   tier: CouponTier;
   footprintCost: number;
-  merchant: { name: string; category: MerchantCategory };
+  merchant: MerchantPlace;
   remaining: number;
   totalSupply: number;
   endsAt: string;
@@ -197,7 +207,7 @@ interface CouponCampaignBrief {
   benefit: string;
   tier: CouponTier;
   redeemEndsAt: string;
-  merchant: { name: string; category: MerchantCategory };
+  merchant: MerchantPlace;
 }
 
 export type SwapBlockedReason = "COUPON_NOT_ACTIVE" | "COUPON_LOCKED" | "SWAP_PERIOD_ENDED";
@@ -226,7 +236,7 @@ export interface MyCoupons {
 // GET /coupons/:id/swap-options
 export interface SwapOptions {
   reason: SwapBlockedReason | null;
-  campaigns: { id: number; title: string; benefit: string; tier: CouponTier; merchant: { name: string; category: MerchantCategory }; remaining: number; redeemEndsAt: string }[];
+  campaigns: { id: number; title: string; benefit: string; tier: CouponTier; merchant: MerchantPlace; remaining: number; redeemEndsAt: string }[];
 }
 
 // POST /merchant/redeem 결과 (손님 정보 없음)
@@ -293,6 +303,10 @@ export interface CheckInResult {
   // pending: 사진 분석이 늦어져 자동 재검사 중 / rejected: 사진 판정으로 미지급
   footprint: { status: FootprintStatus; granted: boolean; reason: FootprintReason | null };
   photo: { status: VerifyStatus | null; reason: VerifyReason | null; similarity: number | null; screenScore: number | null };
+  // 첫 도장 환영 발자국 (이번에 받았으면 그 수, 아니면 0)
+  welcome: number;
+  // 이번 도장으로 새로 받은 배지
+  newBadges: Badge[];
   today: FootprintToday;
   balance: number;
 }
@@ -310,14 +324,59 @@ export type CheckInErrorCode =
   | "RATE_LIMITED"
   | "INVALID_INPUT";
 
-// v3 여권 (GET /me/passport)
-export interface RegionMastery {
+// v3 여권 (GET /me/passport). 배지 규칙은 백엔드 data/badges.json
+export type RegionTier = "starter" | "explorer" | "master";
+
+export interface Badge {
+  kind: "region" | "sigungu" | "nationwide";
+  regionCode: string | null;
+  sigunguCode: string | null;
+  tier: string;
+  // "서울 탐험가", "수원시 마스터", "전국 일주"
+  title: string;
+  earnedAt: string;
+}
+
+export interface TierNeed {
+  tier: RegionTier;
+  label: string;
+  need: number;
+  // 그중 S·A 명소 수 (조건 없으면 0)
+  needTop: number;
+}
+
+export interface RegionProgress {
   code: string;
   shortName: string;
-  stampedPlaces: number;
-  // 마스터 기준: min(설정값 N, 지역 장소 수)
-  target: number;
-  mastered: boolean;
+  // 보이는 관광지 수와 그중 S·A
+  places: number;
+  topPlaces: number;
+  // 도장 받은 보이는 관광지 수 (places를 넘지 않음)
+  stamped: number;
+  stampedTop: number;
+  // 축제 도장 (보너스, 단계에는 안 셈)
+  festivalStamped: number;
+  tiers: TierNeed[];
+  // 받은 최고 단계
+  tier: RegionTier | null;
+  next: { tier: RegionTier; label: string; remaining: number; remainingTop: number } | null;
+}
+
+export interface SigunguProgress {
+  regionCode: string;
+  code: string;
+  name: string;
+  title: string;
+  places: number;
+  stamped: number;
+  need: number;
+  earnedAt: string | null;
+}
+
+export interface NationwideProgress {
+  title: string;
+  earnedAt: string | null;
+  anyOf: { tier: RegionTier; label: string; count: number; reached: number }[];
 }
 
 export interface PassportPlace {
@@ -330,11 +389,16 @@ export interface PassportPlace {
   lastStampedAt: string;
   footprint: boolean;
   latestPhotoCid: string | null;
+  // 지금은 지도에 없는 장소 (도장은 남음, 배지 진행도에는 안 셈)
+  hidden: boolean;
 }
 
 export interface Passport {
   places: PassportPlace[];
-  regions: RegionMastery[];
+  regions: RegionProgress[];
+  sigungus: SigunguProgress[];
+  nationwide: NationwideProgress;
+  badges: Badge[];
   totals: { stamps: number; places: number; masteredRegions: number };
   // balance: 사용 가능(홀드 제외), held: 쿠폰 받기 중 홀드, pending: 사진 확인 중이라 아직 적립 전
   footprints: { balance: number; held: number; pending: number; today: FootprintToday };
@@ -361,8 +425,8 @@ export interface MyStamp {
 // 원장은 append-only: 적립(earn)과 쿠폰 확정 사용(spend)만. 홀드는 원장이 아니라 쿠폰 받기 상태로 계산
 export interface FootprintEntry {
   id: number;
-  // dev_grant: 개발 전용 테스트 지급
-  kind: "earn" | "spend" | "dev_grant";
+  // dev_grant: 개발 전용 테스트 지급, welcome: 첫 도장 환영 발자국
+  kind: "earn" | "spend" | "dev_grant" | "welcome";
   amount: number;
   createdAt: string;
   stampId: number | null;

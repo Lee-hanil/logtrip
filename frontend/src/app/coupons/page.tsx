@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Loader2 } from "lucide-react";
 import { type MyCoupon } from "@/types";
 import { BottomSheet } from "@/components/BottomSheet";
+import { MerchantInfo } from "@/components/coupons/MerchantInfo";
 import { QrSheet } from "@/components/coupons/QrSheet";
 import { SwapSheet } from "@/components/coupons/SwapSheet";
 import { PageContainer } from "@/components/shell/PageContainer";
@@ -38,6 +39,7 @@ function CouponRow({ coupon, onUse, onSwap }: { coupon: CouponItem; onUse: () =>
       <p className="text-xs text-muted">
         <span className="font-semibold text-ink">{c.merchant.name}</span>에서 {formatDate(c.redeemEndsAt)}까지 사용
       </p>
+      {coupon.status === "active" && <MerchantInfo merchant={c.merchant} />}
       {coupon.locked && <p className="text-xs font-semibold text-ink">바꾸는 중이에요. 끝나면 쓰거나 다시 바꿀 수 있어요.</p>}
       {coupon.status === "redeemed" && coupon.redeemedAt && (
         <p className="text-xs text-muted">
@@ -213,6 +215,7 @@ export default function MyCouponsPage() {
             couponId={sheet.coupon.id}
             title={sheet.coupon.campaign.title}
             benefit={sheet.coupon.campaign.benefit}
+            merchant={sheet.coupon.campaign.merchant}
             onUsed={() => void queryClient.invalidateQueries({ queryKey: MY_COUPONS_QUERY_KEY })}
           />
         )}

@@ -6,7 +6,7 @@ import { Prisma } from "../generated/prisma/client.js";
 import type { CouponTier } from "../generated/prisma/client.js";
 import { footprintBalance } from "./checkin.js";
 import { TIER_INDEX, merchantIdOf, operationIdOf, type CouponChain, type SendResult } from "./couponChain.js";
-import { getRegionMastery } from "./passport.js";
+import { masteredRegionCodes } from "./badges.js";
 
 /**
  * 쿠폰 받기 (설계 5장 "상태와 멱등성").
@@ -117,10 +117,10 @@ export function campaignOpen(campaign: CampaignForClaim, nowMs: number): CouponE
   return null;
 }
 
-async function conditionMet(db: Db, userId: number, condition: CampaignCondition | null, masterCount: number) {
+/** SPECIAL 조건: 그 시·도 마스터 배지를 받았는지 (받은 배지는 유지되므로 장소가 바뀌어도 그대로) */
+async function conditionMet(db: Db, userId: number, condition: CampaignCondition | null) {
   if (!condition) return true;
-  const mastery = await getRegionMastery(db, userId, masterCount);
-  return mastery.some((r) => r.code === condition.regionCode && r.mastered);
+  return (await masteredRegionCodes(db, userId)).has(condition.regionCode);
 }
 
 const MESSAGES: Record<CouponErrorCode, string> = {
@@ -171,7 +171,7 @@ export function couponError(code: CouponErrorCode, extra: Record<string, unknown
  */
 export async function claimCoupon(
   db: Db,
-  input: { userId: number; campaignId: number; idempotencyKey: string; nowMs: number; masterCount: number }
+  input: { userId: number; campaignId: number; idempotencyKey: string; nowMs: number }
 ): Promise<{ op: CouponOpResponse; created: boolean }> {
   const existing = await db.couponOp.findUnique({
     where: { userId_idempotencyKey: { userId: input.userId, idempotencyKey: input.idempotencyKey } },
@@ -186,7 +186,7 @@ export async function claimCoupon(
   if (!campaign) throw couponError("CAMPAIGN_NOT_FOUND");
   const closed = campaignOpen(campaign, input.nowMs);
   if (closed) throw couponError(closed);
-  if (!(await conditionMet(db, input.userId, parseCondition(campaign.condition), input.masterCount))) {
+  if (!(await conditionMet(db, input.userId, parseCondition(campaign.condition)))) {
     throw couponError("CONDITION_NOT_MET");
   }
 
@@ -294,7 +294,7 @@ export async function refundClaim(db: Db, opId: number, reason: string): Promise
  */
 export async function requestSwap(
   db: Db,
-  input: { userId: number; couponId: number; toCampaignId: number; idempotencyKey: string; nowMs: number; masterCount: number }
+  input: { userId: number; couponId: number; toCampaignId: number; idempotencyKey: string; nowMs: number }
 ): Promise<{ op: CouponOpResponse; created: boolean }> {
   const existing = await db.couponOp.findUnique({
     where: { userId_idempotencyKey: { userId: input.userId, idempotencyKey: input.idempotencyKey } },
@@ -307,7 +307,7 @@ export async function requestSwap(
     return { op: toView(existing), created: false };
   }
 
-  const check = await swapCheck(db, input.userId, input.couponId, input.toCampaignId, input.nowMs, input.masterCount);
+  const check = await swapCheck(db, input.userId, input.couponId, input.toCampaignId, input.nowMs);
   if (check.error) throw couponError(check.error);
   const { coupon } = check;
 
@@ -371,7 +371,7 @@ export function couponSwappable(coupon: CouponWithCampaign, nowMs: number): Coup
   return null;
 }
 
-async function swapCheck(db: Db, userId: number, couponId: number, toCampaignId: number, nowMs: number, masterCount: number) {
+async function swapCheck(db: Db, userId: number, couponId: number, toCampaignId: number, nowMs: number) {
   const coupon = await db.coupon.findFirst({ where: { id: couponId, userId }, include: { campaign: true } });
   if (!coupon) return { error: "COUPON_NOT_FOUND" as const };
   const notSwappable = couponSwappable(coupon, nowMs);
@@ -382,12 +382,12 @@ async function swapCheck(db: Db, userId: number, couponId: number, toCampaignId:
   if (target.tier !== coupon.campaign.tier) return { error: "TIER_MISMATCH" as const };
   const closed = campaignOpen(target, nowMs);
   if (closed) return { error: closed };
-  if (!(await conditionMet(db, userId, parseCondition(target.condition), masterCount))) return { error: "CONDITION_NOT_MET" as const };
+  if (!(await conditionMet(db, userId, parseCondition(target.condition)))) return { error: "CONDITION_NOT_MET" as const };
   return { error: null, coupon };
 }
 
 /** 바꿀 후보: 같은 등급, 다른 캠페인, 받기 가능, 발급 기간 안, 재고 있음, 조건 충족 */
-export async function swapOptions(db: Db, userId: number, couponId: number, nowMs: number, masterCount: number) {
+export async function swapOptions(db: Db, userId: number, couponId: number, nowMs: number) {
   const coupon = await db.coupon.findFirst({ where: { id: couponId, userId }, include: { campaign: true } });
   if (!coupon) throw couponError("COUPON_NOT_FOUND");
   const reason = couponSwappable(coupon, nowMs);
@@ -404,15 +404,15 @@ export async function swapOptions(db: Db, userId: number, couponId: number, nowM
       remaining: { gt: 0 },
     },
     orderBy: { id: "desc" },
-    include: { merchant: { select: { name: true, category: true } } },
+    include: { merchant: { select: { name: true, category: true, address: true, phone: true, lat: true, lng: true } } },
   });
-  const mastery = rows.some((r) => r.condition) ? await getRegionMastery(db, userId, masterCount) : [];
+  const mastered = rows.some((r) => r.condition) ? await masteredRegionCodes(db, userId) : new Set<string>();
   return {
     reason: null,
     campaigns: rows
       .filter((r) => {
         const c = parseCondition(r.condition);
-        return !c || mastery.some((m) => m.code === c.regionCode && m.mastered);
+        return !c || mastered.has(c.regionCode);
       })
       .map((r) => ({
         id: r.id,

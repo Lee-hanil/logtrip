@@ -8,6 +8,7 @@ import { CheckInError, MEMO_MAX_LENGTH, checkIn, footprintBalance, footprintHeld
 import { MAX_PHOTO_BYTES, type UploadToIpfsFn } from "../services/ipfs.js";
 import type { PhotoCheckDeps } from "../services/photoCheck.js";
 import { getPassport } from "../services/passport.js";
+import type { BadgeRules } from "../services/badges.js";
 
 function wrap(handler: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -42,7 +43,8 @@ export interface StampRouterOptions {
   photoCheck: PhotoCheckDeps;
   retakeMax: number;
   recheckIntervalMs: number;
-  regionMasterCount: number;
+  welcomeFootprints: number;
+  badgeRules: BadgeRules;
   checkInRateLimit: { windowMs: number; limit: number };
 }
 
@@ -56,14 +58,15 @@ export function createStampRouter({
   photoCheck,
   retakeMax,
   recheckIntervalMs,
-  regionMasterCount,
+  welcomeFootprints,
+  badgeRules,
   checkInRateLimit,
 }: StampRouterOptions) {
   const router = Router();
 
   const requireDb = (_req: Request, res: Response, next: NextFunction) => {
     if (!db) {
-      res.status(503).json({ error: "DB가 연결되지 않았어요. 백엔드 .env에 DATABASE_URL을 넣고 다시 시작하세요." });
+      res.status(503).json({ error: "지금은 서비스를 쓸 수 없어요. 잠시 후 다시 시도해 주세요." });
       return;
     }
     next();
@@ -127,7 +130,7 @@ export function createStampRouter({
         }
       }
 
-      checkIn(db!, { uploadToIpfs, nowMs: now(), photoCheck, retakeMax, recheckIntervalMs }, {
+      checkIn(db!, { uploadToIpfs, nowMs: now(), photoCheck, retakeMax, recheckIntervalMs, welcomeFootprints, badgeRules }, {
         userId: getUser(res)!.id,
         placeId,
         lat,
@@ -150,9 +153,9 @@ export function createStampRouter({
     });
   });
 
-  // GET /me/passport - 장소별 도장, 지역 마스터 진행률, 발자국 잔액과 오늘 남은 수
+  // GET /me/passport - 장소별 도장, 받은 배지와 진행도, 발자국 잔액과 오늘 남은 수 (읽기만)
   router.get("/me/passport", requireDb, requireAuth, wrap(async (_req, res) => {
-    res.json(await getPassport(db!, getUser(res)!.id, now(), regionMasterCount));
+    res.json(await getPassport(db!, getUser(res)!.id, now(), badgeRules));
   }));
 
   // GET /me/stamps?placeId=&cursor=&limit= - 내 도장 기록 (최신순, placeId로 한 장소만)

@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { CheckCircle2 } from "lucide-react";
+import { type MerchantPlace } from "@/types";
+import { MerchantInfo } from "@/components/coupons/MerchantInfo";
 import { useCouponStatus, useRedeemToken } from "@/hooks/useCoupons";
 
 // QR 내용: 가게 스캔 화면이 앞의 접두어를 떼고 토큰만 보냄
@@ -12,7 +14,19 @@ export const REDEEM_QR_PREFIX = "logtrip:redeem:";
  * 쿠폰 쓰기: 1분짜리 일회용 QR + 남은 시간. 만료되면 "새로 받기", 가게가 스캔하면 "사용 완료".
  * 새로 받을 때마다 이전 QR은 서버에서 무효가 됨.
  */
-export function QrSheet({ couponId, title, benefit, onUsed }: { couponId: number; title: string; benefit: string; onUsed: () => void }) {
+export function QrSheet({
+  couponId,
+  title,
+  benefit,
+  merchant,
+  onUsed,
+}: {
+  couponId: number;
+  title: string;
+  benefit: string;
+  merchant: MerchantPlace;
+  onUsed: () => void;
+}) {
   const issue = useRedeemToken();
   const [qr, setQr] = useState<{ dataUrl: string; token: string; expiresAt: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -61,7 +75,9 @@ export function QrSheet({ couponId, title, benefit, onUsed }: { couponId: number
 
   return (
     <div className="space-y-4 text-center">
-      <p className="text-sm text-ink leading-relaxed">가게에 이 QR을 보여 주세요. 가게에서 스캔하면 바로 사용돼요.</p>
+      <p className="text-sm text-ink leading-relaxed">
+        <span className="font-semibold">{merchant.name}</span>에 이 QR을 보여 주세요. 가게에서 스캔하면 바로 사용돼요.
+      </p>
       <div className="mx-auto w-[280px] h-[280px] rounded-card border border-line bg-white flex items-center justify-center overflow-hidden">
         {qr && !expired ? (
           // eslint-disable-next-line @next/next/no-img-element -- 화면에서 만든 QR 이미지
@@ -87,6 +103,7 @@ export function QrSheet({ couponId, title, benefit, onUsed }: { couponId: number
           <p className="mt-2 break-all font-mono select-all text-ink">{qr.token}</p>
         </details>
       )}
+      <MerchantInfo merchant={merchant} className="pt-3 border-t border-line text-left" />
     </div>
   );
 }

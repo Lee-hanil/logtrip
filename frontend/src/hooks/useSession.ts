@@ -17,13 +17,15 @@ async function fetchMe(): Promise<SessionUser | null> {
  * 로그인 상태의 유일한 출처. 세션은 백엔드 httpOnly 쿠키라 프론트는 /auth/me로만 확인합니다.
  * status: loading(확인 중) / error(서버에 못 물어봄) / guest / user
  */
+const sessionQuery = {
+  queryKey: SESSION_QUERY_KEY,
+  queryFn: fetchMe,
+  staleTime: 60 * 1000,
+  retry: 1,
+};
+
 export function useSession() {
-  const query = useQuery({
-    queryKey: SESSION_QUERY_KEY,
-    queryFn: fetchMe,
-    staleTime: 60 * 1000,
-    retry: 1,
-  });
+  const query = useQuery(sessionQuery);
   const user = query.data ?? null;
   const status = query.isPending ? "loading" : query.isError ? "error" : user ? "user" : "guest";
   return {
@@ -48,12 +50,11 @@ export function useLogout() {
       });
       if (!res.ok) throw new Error(`POST /auth/logout failed: ${res.status}`);
     },
-    onSettled: () => {
-      queryClient.setQueryData(SESSION_QUERY_KEY, null);
-      void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
-      void queryClient.invalidateQueries({ queryKey: ["merchant", "me"] });
-      // 다른 계정으로 로그인했을 때 이전 사용자의 도장·발자국이 보이지 않게
-      queryClient.removeQueries({ queryKey: ["passport"] });
+    // 이전 사용자의 여권·쿠폰·가게 정보가 남지 않게 캐시를 모두 비우고 세션만 다시 받음.
+    // 화면에 떠 있던 useSession은 다음 렌더(메뉴 닫기·이동)에서 새로 받은 세션을 읽음
+    onSettled: async () => {
+      queryClient.clear();
+      await queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 }).catch(() => undefined);
     },
   });
 }

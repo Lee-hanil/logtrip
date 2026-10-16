@@ -9,6 +9,8 @@ import { createSession } from "../../src/services/auth.js";
 import type { UploadToIpfsFn } from "../../src/services/ipfs.js";
 import type { PhotoAnalyzer } from "../../src/services/photoCheck.js";
 import { testDb } from "./testDb.js";
+import { TEST_BADGE_RULES } from "./badges.js";
+import type { BadgeRules } from "../../src/services/badges.js";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 // KST 2026-10-13 12:00
@@ -66,7 +68,9 @@ export function fakeAnalyzer(state: AnalyzerState): PhotoAnalyzer {
 export function setup(
   options: {
     rateLimit?: number;
-    masterCount?: number;
+    // 첫 도장 환영 발자국 (기본 0: 다른 테스트의 잔액 계산을 단순하게)
+    welcome?: number;
+    badgeRules?: BadgeRules;
     upload?: UploadToIpfsFn;
     config?: Partial<typeof config>;
   } = {}
@@ -97,13 +101,21 @@ export function setup(
   const app = createApp(
     {
       checkInRateLimit: { windowMs: 60_000, limit: options.rateLimit ?? 1000 },
-      regionMasterCount: options.masterCount ?? 10,
+      welcomeFootprints: options.welcome ?? 0,
       photoCheck: photoCheckOptions,
       photoRetakeMax: 2,
       photoRecheckIntervalMs: 60_000,
       ...options.config,
     },
-    { db: testDb, now: () => clock.now, uploadToIpfs, photoAnalyzer, fetchReferenceImage }
+    {
+      db: testDb,
+      now: () => clock.now,
+      uploadToIpfs,
+      photoAnalyzer,
+      fetchReferenceImage,
+      badgeRules: options.badgeRules ?? TEST_BADGE_RULES,
+      geocode: null,
+    }
   );
   const photoCheck = {
     analyzer: photoAnalyzer,

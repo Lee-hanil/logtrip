@@ -3,6 +3,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import type { Db } from "../db.js";
 import type { MerchantStatus } from "../generated/prisma/client.js";
 import { getUser, requireAuth, requireJson, requireRole } from "../middleware/auth.js";
+import type { GeocodeFn } from "../services/geocode.js";
 
 export const MERCHANT_CATEGORIES = ["cafe", "restaurant", "stay", "activity", "etc"] as const;
 const STATUSES: MerchantStatus[] = ["pending", "approved", "rejected"];
@@ -19,6 +20,9 @@ const MERCHANT_SELECT = {
   category: true,
   address: true,
   phone: true,
+  regionCode: true,
+  lat: true,
+  lng: true,
   status: true,
   createdAt: true,
   reviewedAt: true,
@@ -50,12 +54,12 @@ export function validateApplication(body: unknown): { value: MerchantApplication
   return { value: { name, address, category: category as MerchantApplication["category"], phone } };
 }
 
-export function createMerchantRouter({ db }: { db: Db | null }) {
+export function createMerchantRouter({ db, geocode }: { db: Db | null; geocode: GeocodeFn | null }) {
   const router = Router();
 
   const requireDb = (_req: Request, res: Response, next: NextFunction) => {
     if (!db) {
-      res.status(503).json({ error: "DB가 연결되지 않았어요. 백엔드 .env에 DATABASE_URL을 넣고 다시 시작하세요." });
+      res.status(503).json({ error: "지금은 서비스를 쓸 수 없어요. 잠시 후 다시 시도해 주세요." });
       return;
     }
     next();
@@ -81,7 +85,20 @@ export function createMerchantRouter({ db }: { db: Db | null }) {
         });
         return;
       }
-      const data = { ...result.value, status: "pending" as const, reviewedAt: null, reviewedById: null, reviewNote: null };
+      // 주소로 좌표·시·도를 찾아 둠 (못 찾으면 주소 텍스트만)
+      const found = geocode ? await geocode(result.value.address) : null;
+      const regionCode =
+        found?.regionCode && (await db!.region.findUnique({ where: { code: found.regionCode }, select: { code: true } })) ? found.regionCode : null;
+      const data = {
+        ...result.value,
+        lat: found?.lat ?? null,
+        lng: found?.lng ?? null,
+        regionCode,
+        status: "pending" as const,
+        reviewedAt: null,
+        reviewedById: null,
+        reviewNote: null,
+      };
       const merchant = await db!.merchant.upsert({
         where: { ownerId: user.id },
         create: { ownerId: user.id, ...data },

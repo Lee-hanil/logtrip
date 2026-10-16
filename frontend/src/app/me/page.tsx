@@ -21,7 +21,7 @@ export default function MePage() {
   if (status === "error") {
     return (
       <PageContainer className="space-y-3">
-        <p className="text-sm text-ink">서버에 연결하지 못했어요. 백엔드가 켜져 있는지 확인하고 다시 시도해 주세요.</p>
+        <p className="text-sm text-ink">서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.</p>
         <button type="button" onClick={refetch} className="h-11 px-5 rounded-btn bg-ink text-white text-sm font-extrabold">
           다시 시도
         </button>

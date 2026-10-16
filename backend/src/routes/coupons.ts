@@ -6,7 +6,7 @@ import { getUser, requireAuth, requireJson } from "../middleware/auth.js";
 import { footprintBalance } from "../services/checkin.js";
 import { CouponError, campaignOpen, claimCoupon, couponSwappable, getCouponOp, parseCondition, requestSwap, swapOptions } from "../services/coupons.js";
 import { issueRedeemToken } from "../services/couponRedeem.js";
-import { getRegionMastery } from "../services/passport.js";
+import { masteredRegionCodes } from "../services/badges.js";
 
 function wrap(handler: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -17,6 +17,9 @@ function wrap(handler: (req: Request, res: Response) => Promise<void>) {
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{8,100}$/;
 // 쿠폰함의 "발자국을 돌려드렸어요" 안내를 보여 주는 기간
 const REFUND_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
+
+// 쿠폰 화면의 가게 정보 (이름·업종·주소·전화·좌표). 좌표는 가게 신청 때 주소로 찾은 값, 못 찾았으면 null
+const MERCHANT_PUBLIC = { name: true, category: true, address: true, phone: true, lat: true, lng: true } as const;
 
 function formatWindow(ms: number): string {
   return ms >= 60_000 ? `${Math.ceil(ms / 60_000)}분` : `${Math.ceil(ms / 1000)}초`;
@@ -29,7 +32,6 @@ function formatWindow(ms: number): string {
 export function createCouponRouter({
   db,
   now,
-  masterCount,
   couponEnabled,
   kickQueue,
   claimRateLimit,
@@ -38,7 +40,6 @@ export function createCouponRouter({
   redeemTokenTtlMs: number;
   db: Db | null;
   now: () => number;
-  masterCount: number;
   couponEnabled: boolean;
   kickQueue: () => void;
   claimRateLimit: { windowMs: number; limit: number };
@@ -46,7 +47,7 @@ export function createCouponRouter({
   const router = Router();
   const requireDb = (_req: Request, res: Response, next: NextFunction) => {
     if (!db) {
-      res.status(503).json({ error: "DB가 연결되지 않았어요. 백엔드 .env에 DATABASE_URL을 넣고 다시 시작하세요." });
+      res.status(503).json({ error: "지금은 서비스를 쓸 수 없어요. 잠시 후 다시 시도해 주세요." });
       return;
     }
     next();
@@ -68,11 +69,11 @@ export function createCouponRouter({
     const rows = await db!.campaign.findMany({
       where: { status: "approved", chainStatus: "created", startsAt: { lte: nowDate }, endsAt: { gt: nowDate } },
       orderBy: [{ tier: "asc" }, { id: "desc" }],
-      include: { merchant: { select: { name: true, category: true, regionCode: true } } },
+      include: { merchant: { select: MERCHANT_PUBLIC } },
     });
     const user = getUser(res);
     const balance = user ? await footprintBalance(db!, user.id) : null;
-    const mastery = user ? await getRegionMastery(db!, user.id, masterCount) : [];
+    const mastered = user ? await masteredRegionCodes(db!, user.id) : new Set<string>();
     const regionNames = new Map((await db!.region.findMany({ select: { code: true, shortName: true } })).map((r) => [r.code, r.shortName]));
 
     res.json({
@@ -82,7 +83,7 @@ export function createCouponRouter({
         const condition = parseCondition(c.condition);
         let reason = campaignOpen(c, nowMs) as string | null;
         if (!reason && user) {
-          if (condition && !mastery.some((r) => r.code === condition.regionCode && r.mastered)) reason = "CONDITION_NOT_MET";
+          if (condition && !mastered.has(condition.regionCode)) reason = "CONDITION_NOT_MET";
           else if ((balance ?? 0) < c.footprintCost) reason = "INSUFFICIENT_FOOTPRINTS";
         }
         if (!reason && !user) reason = "LOGIN_REQUIRED";
@@ -92,7 +93,7 @@ export function createCouponRouter({
           benefit: c.benefit,
           tier: c.tier,
           footprintCost: c.footprintCost,
-          merchant: { name: c.merchant.name, category: c.merchant.category },
+          merchant: c.merchant,
           remaining: c.remaining,
           totalSupply: c.totalSupply,
           endsAt: c.endsAt.toISOString(),
@@ -127,7 +128,6 @@ export function createCouponRouter({
         campaignId,
         idempotencyKey: key,
         nowMs: now(),
-        masterCount,
       });
       if (created) kickQueue();
       res.status(created ? 202 : 200).json({ op });
@@ -160,7 +160,7 @@ export function createCouponRouter({
       return;
     }
     try {
-      res.json(await swapOptions(db!, getUser(res)!.id, id, now(), masterCount));
+      res.json(await swapOptions(db!, getUser(res)!.id, id, now()));
     } catch (error) {
       if (!sendCouponError(res, error)) throw error;
     }
@@ -186,7 +186,6 @@ export function createCouponRouter({
         toCampaignId,
         idempotencyKey: key,
         nowMs: now(),
-        masterCount,
       });
       if (created) kickQueue();
       res.status(created ? 202 : 200).json({ op });
@@ -241,7 +240,7 @@ export function createCouponRouter({
       benefit: true,
       tier: true,
       redeemEndsAt: true,
-      merchant: { select: { name: true, category: true } },
+      merchant: { select: MERCHANT_PUBLIC },
     } as const;
     const [coupons, processing, refunded, redeemOps] = await Promise.all([
       db!.coupon.findMany({ where: { userId }, orderBy: { id: "desc" }, include: { campaign: true } }),
@@ -260,7 +259,7 @@ export function createCouponRouter({
     const redeemOf = new Map(redeemOps.map((op) => [op.couponId, op]));
     const merchantIds = [...new Set(coupons.map((c) => c.campaign.merchantId))];
     const merchants = new Map(
-      (await db!.merchant.findMany({ where: { id: { in: merchantIds } }, select: { id: true, name: true, category: true } })).map((m) => [m.id, m])
+      (await db!.merchant.findMany({ where: { id: { in: merchantIds } }, select: { id: true, ...MERCHANT_PUBLIC } })).map(({ id, ...m }) => [id, m])
     );
     const campaignView = (c: (typeof refunded)[number]["campaign"]) => ({ ...c, redeemEndsAt: c.redeemEndsAt.toISOString() });
     res.json({
@@ -286,7 +285,7 @@ export function createCouponRouter({
             benefit: c.campaign.benefit,
             tier: c.campaign.tier,
             redeemEndsAt: c.campaign.redeemEndsAt.toISOString(),
-            merchant: { name: m.name, category: m.category },
+            merchant: m,
           },
         };
       }),

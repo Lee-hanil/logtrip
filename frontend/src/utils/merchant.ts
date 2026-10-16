@@ -64,3 +64,16 @@ export const SWAP_BLOCKED_TEXT: Record<"COUPON_NOT_ACTIVE" | "COUPON_LOCKED" | "
   COUPON_LOCKED: "지금 바꾸는 중이에요.",
   SWAP_PERIOD_ENDED: "받기 기간이 끝난 쿠폰은 바꿀 수 없어요. 사용 마감 전까지 그대로 쓸 수 있어요.",
 };
+
+/** 카카오맵 링크: 좌표가 있으면 그 지점, 없으면 주소 검색 */
+export function kakaoMapUrl(merchant: { name: string; address: string; lat: number | null; lng: number | null }): string {
+  if (merchant.lat !== null && merchant.lng !== null) {
+    return `https://map.kakao.com/link/map/${encodeURIComponent(merchant.name)},${merchant.lat},${merchant.lng}`;
+  }
+  return `https://map.kakao.com/link/search/${encodeURIComponent(merchant.address)}`;
+}
+
+/** tel: 링크용 (숫자와 +만) */
+export function telHref(phone: string): string {
+  return `tel:${phone.replace(/[^0-9+]/g, "")}`;
+}

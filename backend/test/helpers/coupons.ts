@@ -8,6 +8,7 @@ import { createSession } from "../../src/services/auth.js";
 import type { CouponChain, CreateCampaignArgs, ReceiptState, RedeemerChain, SendResult } from "../../src/services/couponChain.js";
 import { processCouponQueue } from "../../src/services/coupons.js";
 import { processRedeemQueue } from "../../src/services/couponRedeem.js";
+import { TEST_BADGE_RULES } from "./badges.js";
 import { testDb } from "./testDb.js";
 
 export const NOW = Date.parse("2026-10-14T03:00:00Z");
@@ -112,11 +113,11 @@ export function fakeRedeemer() {
   return { chain, state };
 }
 
-export function setup(options: { couponEnabled?: boolean; masterCount?: number; now?: () => number } = {}) {
+export function setup(options: { couponEnabled?: boolean; now?: () => number } = {}) {
   const kicks = { count: 0, redeem: 0 };
   const app = createApp(
     {
-      regionMasterCount: options.masterCount ?? 10,
+      welcomeFootprints: 0,
       claimRateLimit: { windowMs: 60_000, limit: 1000 },
       redeemRateLimit: { windowMs: 60_000, limit: 1000 },
     },
@@ -125,6 +126,8 @@ export function setup(options: { couponEnabled?: boolean; masterCount?: number; 
       now: options.now ?? (() => NOW),
       couponQueue: options.couponEnabled === false ? undefined : { kick: () => void kicks.count++ },
       redeemQueue: { kick: () => void kicks.redeem++ },
+      badgeRules: TEST_BADGE_RULES,
+      geocode: null,
     }
   );
   return { app, kicks };

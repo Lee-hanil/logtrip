@@ -6,7 +6,7 @@ LogTrip v3: a travel sticker book where GPS + in-app-camera check-ins earn **sta
 
 **`docs/v3-design.md` is the source of truth for features.** If this file and the design disagree, the design wins; point out the mismatch.
 
-**Migration status:** steps 1–6 are built (DB places, login and server wallets, DB stamps and footprints, automatic photo checks, the `LogTripCoupon` contract on Base Sepolia, merchant/campaign approval, coupon claim, swap, QR redeem, and the `StampAnchor` daily Merkle root with proof checks). `StampAnchor` is not deployed yet (`npm run deploy:anchor`, run by the owner). Next is step 7 (cleanup). MetaMask/wagmi and the on-chain check-in are gone. The "What is left of v2" section lists what remains; update it as each step lands.
+**Migration status:** steps 1–6 are built (DB places, login and server wallets, DB stamps and footprints, automatic photo checks, the `LogTripCoupon` contract on Base Sepolia, merchant/campaign approval, coupon claim, swap, QR redeem, and the `StampAnchor` daily Merkle root with proof checks). Both `LogTripCoupon` and `StampAnchor` are deployed on Base Sepolia; addresses are in `shared/LogTripCoupon.json` and `shared/StampAnchor.json`. Next is step 7 (cleanup). MetaMask/wagmi and the on-chain check-in are gone. The "What is left of v2" section lists what remains; update it as each step lands.
 
 **Decisions:**
 - DB: local PostgreSQL installed with Homebrew, two databases: `logtrip_dev` and `logtrip_test`. No pg-mem. Schema and migrations with Prisma.
@@ -31,7 +31,7 @@ Three independent npm packages (`contracts/`, `backend/`, `frontend/`) with no r
 - No sale/trading NFTs, ERC-721, or SBTs. Coupons are allowed as ERC-1155 vouchers (`LogTripCoupon`, one token ID per campaign) with user-to-user transfers blocked. Stamps are DB records, not tokens.
 - Any one-time proof (QR, challenge, signature) carries a random nonce, a short expiry, and is consumed exactly once; check in a fixed order and return a specific error code for each failure (`POST /check-ins` in step 3a is the model).
 - When a value is signed or hashed on one side and checked on another (Merkle leaves, QR payloads), keep the encoding defined in one place and test both sides against it.
-- Coupon claim / exchange / redeem are state machines in `coupon_ops` (design §5 "상태와 멱등성"): reserve first (footprint hold as op state, coupon lock), then send the transaction, then confirm; retry at most 3 times, checking the previous tx receipt before resending; on final failure refund or unlock. `footprint_ledger` is append-only (DB trigger rejects UPDATE/DELETE); never write code that changes or removes ledger rows. Every request carries an `Idempotency-Key` (unique per user); state changes use conditional updates on the previous status.
+- Coupon claim / exchange / redeem are state machines in `coupon_ops` (design §5 "상태와 멱등성"): reserve first (footprint hold as op state, coupon lock), then send the transaction, then confirm; retry at most 3 times, checking the previous tx receipt before resending; on final failure refund or unlock. `footprint_ledger` is append-only (DB trigger rejects UPDATE/DELETE); never write code that changes or removes ledger rows. The only exception is `dev:reset-stamps` (`services/devReset.ts`), which turns on `logtrip.allow_ledger_delete` with `set_config(…, true)` inside its own transaction. Every request carries an `Idempotency-Key` (unique per user); state changes use conditional updates on the previous status.
 - Gas is paid by the operator wallet; rate-limit every endpoint that triggers a transaction.
 
 ## Testing habits (kept from v2)
@@ -89,6 +89,9 @@ npm run link:legacy    # re-link v2 locations.json to places (no TourAPI calls)
 npm run places:featured   # re-apply the featured-place rule from stored categories after editing data/featured-*.json (no TourAPI calls)
 npm run anchor:run -- --day 2026-10-14   # create that day's pending anchors row; the running server's MINTER queue sends it. --send-now sends from the script (server must be off, asks y). Today is refused in production, allowed with a warning in dev
 npm run places:curate -- --dry-run   # preview curation per 시·도 (no DB writes); drop --dry-run to apply; --fill S,A,B,C previews other grades
+npm run badges:backfill   # re-judge badges from existing stamps (idempotent, keeps earned badges; run after changing data/badges.json or curation)
+npm run dev:reset-stamps -- --user 12   # dev only: delete a user's stamps, ledger, badges, retakes (asks y) and unpin photos; coupons/anchors kept
+npm run dev:seed-demo -- --user 12      # dev only: demo stamps (강원 S·A 5 = 첫발, 서울 S·A 4 = 4/5) on past unanchored days + pending anchors; --reset removes dev_seed stamps and re-judges badges
 npm run places:genres     # recompute map genres from stored categories after editing data/genres.json (no TourAPI calls)
 npm run sync:sigungu      # 시·군·구 names via ldongCode2 (1 call); --no-fetch only recomputes the city grouping
 npm run photo:score -- --photo ./a.jpg --place 123   # print CLIP similarity + screen score (downloads the model once; for tuning thresholds)
@@ -131,7 +134,7 @@ npx next build --no-lint   # plain `npm run build` also runs ESLint, which we do
   - Visible places are all non-hidden attractions, plus non-hidden festivals that haven't ended and start within 30 days (KST).
   - `GET /places/:id` returns one place, including ended festivals.
   - `GET /regions` returns place count, ongoing/upcoming festival counts, and bounds per 시·도.
-  - The v2 regions endpoint moved to `GET /v2/regions`.
+  - The v2 endpoints `GET /locations`, `/v2/regions`, and `/partners` were removed (review batch A); `GET /regions` is v3 only.
 - **Map** (`app/page.tsx`): places come from `hooks/usePlaces.ts`. It refetches on each user-made `idle` (bbox rounded to about 100m, previous data kept), and markers are diffed by id.
   - Chips, labels, and the list sheet are described in "map filters" below.
   - The sheet's stamp button and "visited" state are described in step 3a.
@@ -192,7 +195,7 @@ npx next build --no-lint   # plain `npm run build` also runs ESLint, which we do
   - `GET /me/stamps?placeId=&cursor=` and `GET /me/footprints?cursor=` are paged by id descending.
   - `PATCH /stamps/:id {shared}` accepts JSON only and the caller's own stamps only.
   - `GET /places/:id/feed?cursor=` is public and returns shared stamps only, newest first: nickname, memo, photoCid, and time, never user id or wallet.
-- **Region master** (`services/passport.ts` `getRegionMastery`): a user masters a region after stamps at `REGION_MASTER_COUNT` (default 10) distinct places in it, or at every place if the region has fewer. `places.is_master_spot` is unused. Coupon SPECIAL conditions should call the same function.
+- **Region master:** replaced by tiered badges (see "badges" below). `places.is_master_spot` is unused.
 - **Frontend:**
   - `utils/api.ts` (`api()`, `ApiError`) is used for backend calls with cookies. Hooks: `hooks/usePassport.ts` (`["passport"]`, invalidated after a check-in and cleared on logout) and `hooks/usePlace.ts` (place and feed).
   - Map sheet: when logged in, "도장 찍기" → `/check-in/{placeId}`. A festival outside its period shows a disabled "D-n부터…" or "끝난 축제예요". "도장 받음" comes from the passport.
@@ -260,7 +263,7 @@ There is no human review queue; every decision is automatic (design §4).
 ## v3 so far (step 5a: merchants, campaigns, coupon claim)
 
 - **Env:** `BASE_SEPOLIA_RPC_URL` and `MINTER_PRIVATE_KEY` go in `backend/.env`, plus `shared/LogTripCoupon.json` (read by `config.couponDeployment`). Without all three, `index.ts` starts no queue: `/coupons/claim` returns 503 and the shop list still works. Optional settings:
-  - `COUPON_COST_LIGHT`/`MEAL`/`STAY` (3/6/12)
+  - `COUPON_COST_LIGHT`/`MEAL`/`STAY` (3/6/10). Existing campaigns keep the cost fixed at creation.
   - `MINTER_MIN_BALANCE_ETH` (0.002, startup warning)
   - `CLAIM_RATE_LIMIT_WINDOW_MS`/`_MAX`
 - **Merchants:** `POST /admin/merchants/:id/approve|reject {note}` (admin, JSON, only from `pending`, otherwise 409). Approval sets the owner's role to `merchant` right away; admins stay admin. `merchantId` on-chain = `keccak256("logtrip:merchant:" + db id)` (`merchantIdOf`).
@@ -378,12 +381,25 @@ There is no human review queue; every decision is automatic (design §4).
 - **Frontend:** the passport place sheet shows a "블록체인 증명" section per stamp (`components/passport/StampProof.tsx`, loaded on open): the waiting message, or the date, root, "고정 기록 보기" (Basescan), and "검증하기" → "온체인 검증 통과 ✓", plus "자세히 보기" with leaf values, leaf hash, proof, and root. `/admin/anchors` lists days with status, stamp count, root, and transaction link; the account menu has "도장 고정 기록" for admins.
 - **Tests:** `backend/test/anchor.test.ts` (fake chain): same data → same root, order-independent root, leaf hash equals the contract encoding, JS proofs reduce to the root by the contract rule, leaves unchanged when verify status/footprint/memo/share change, no nickname/coordinates in leaves, 00:10 cutoff, empty days skipped, idempotency, catch-up order, `AlreadyAnchored` same/different root, network retries, reconcile of a lost submission, proof/verify API permissions, `not_included`, and the admin list.
 
+## v3 so far (review batch A, 2026-10-16: badges, shop location, welcome footprints)
+
+- **Badges** (`backend/data/badges.json`, `services/badges.ts`; rules table in design §3 "배지"): 시·도 tiers 첫발/탐험가/마스터 (master also needs 1/3 S·A from `place-grades.json`), 시·군·구 마스터 (city level, cities with ≥ 5 visible attractions), 전국 일주. Names live in the config file.
+  - Denominator and progress count only visible attractions (`regionStats`, `sigunguStats`); festival stamps are a bonus count; hidden-place stamps don't count and `PassportPlace.hidden` marks them.
+  - `awardBadges` runs only inside the check-in transaction (after the stamp and ledger writes) and returns `newBadges`; `GET /me/passport` only reads (`getBadgeProgress`). `npm run badges:backfill` (`backfillBadges`, idempotent, per-user lock) re-judges existing stamps; run it after changing rules or curation.
+  - `user_badges` (`kind region|sigungu|nationwide`, `region_code`/`sigungu_code` `''` when not used, tier `starter|explorer|master|complete`, `rule_version`) is never deleted.
+  - Coupon SPECIAL `region_master` = a stored region master badge (`masteredRegionCodes`). `REGION_MASTER_COUNT` is gone.
+  - Tests inject small rules via `deps.badgeRules` (`test/helpers/badges.ts`); `test/badges.test.ts`.
+- **Welcome footprints:** `WELCOME_FOOTPRINTS` (default 2, 0 = off) on a user's first stamp, inside the check-in transaction: ledger `kind=welcome`, `grant_key="welcome:<userId>"` (unique). Not part of the daily cap; the response has `welcome`. Test helpers default it to 0.
+- **Shop location:** `merchants.lat/lng` from the Kakao Local address API at apply time (`services/geocode.ts`, `KAKAO_REST_API_KEY`, injected as `deps.geocode`; `b_code` prefix → region code). On failure only the address text is stored. Shop, coupon box, swap options, and the QR sheet show address, phone (`tel:`), and a Kakao Map link (`utils/merchant.ts` `kakaoMapUrl`, `components/coupons/MerchantInfo.tsx`).
+- **Copy:** user screens and API errors no longer mention backend/env names (`DATABASE_URL` etc.); those stay in the startup log.
+- **Logout:** `queryClient.clear()` then refetch only the session. **First visit:** `components/map/WelcomeSheet.tsx` (logged out, once, `localStorage` `logtrip_intro_seen` in try/catch).
+
 ## What is left of v2
 
-- **Data:** `backend/data/locations.json`, `regions.json`, and `partners.json` are still served by `GET /locations`, `/v2/regions`, and `/partners`, but the frontend no longer calls them. `locations.json` is still used by `npm run link:legacy` (`places.legacy_location_id`), which is to be removed in step 7.
+- **Data:** the v2 endpoints `GET /locations`, `/v2/regions`, and `/partners` are removed. `backend/data/locations.json`, `regions.json`, and `partners.json` (and `src/data.ts` `loadData`) remain only for scripts: `npm run link:legacy` and `sync:tourapi` (`places.legacy_location_id`), `verify:locations`, `test/data.test.ts`, and the contracts v2 register script. To be removed in step 7.
 - **Removed in 3a:**
   - Backend: `/verify-visit`, `/upload`, `/benefits/*`, `services/signer.ts`, `chain.ts`, `benefits.ts`, and the shared/TravelLog.json read in `config.ts`.
   - Frontend: wagmi, viem, the contract config, MetaMask buttons, `useMyVisits`, `visitLogs`, `useLocations`, and `useLegacyRegions`.
 - **Map mechanics kept from v2:** `MarkerClusterer` (SDK loaded with `libraries=clusterer`, `minLevel` = `LABEL_MAX_LEVEL + 1`), label overlays de-overlapped per `idle` (`utils/mapLabels.ts`, `LABEL_MAX_LEVEL` 7), fits (`utils/mapFit.ts`), and the three-snap `SpotSheet`. Demo location only with `NEXT_PUBLIC_DEMO_MODE=true` (`config/demo.ts`; the saved coordinates now carry `placeId`).
-- **Shared metadata:** `shared/TravelLog.json` is now read only by contracts scripts. Use the same single-source pattern (address, deploy block, chain id, ABI in `shared/`) for `LogTripCoupon` / `StampAnchor` (both done: `shared/LogTripCoupon.json`, `shared/StampAnchor.json` after deploy).
+- **Shared metadata:** `shared/TravelLog.json` is now read only by contracts scripts. Use the same single-source pattern (address, deploy block, chain id, ABI in `shared/`) for `LogTripCoupon` / `StampAnchor` (both deployed: `shared/LogTripCoupon.json`, `shared/StampAnchor.json`).
 - **Env loading:** the backend reads `backend/.env`, then the repo-root `.env`. Tests bypass env with `createApp(customConfig)`.

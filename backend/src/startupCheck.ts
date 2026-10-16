@@ -19,6 +19,8 @@ export function logStartupCheck(): void {
   console.log(`[LogTrip Backend] CORS_ORIGIN: ${isSet(process.env.CORS_ORIGIN)}`);
   // v3: 값은 출력하지 않고 설정 여부만
   console.log(`[LogTrip Backend] DATABASE_URL: ${isSet(process.env.DATABASE_URL)}`);
+  if (!config.databaseUrl) warnings.push("DATABASE_URL이 없어서 DB를 쓰는 API가 모두 503이에요. 사용자에게는 \"잠시 후 다시 시도해 주세요\"만 보여요.");
+  console.log(`[LogTrip Backend] KAKAO_REST_API_KEY: ${isSet(config.kakaoRestApiKey)} (가게 주소 좌표 찾기, 없으면 주소만 저장)`);
   console.log(`[LogTrip Backend] KAKAO_CLIENT_ID/SECRET: ${isSet(config.kakaoClientId && config.kakaoClientSecret)}`);
   console.log(`[LogTrip Backend] GOOGLE_CLIENT_ID/SECRET: ${isSet(config.googleClientId && config.googleClientSecret)}`);
   console.log(`[LogTrip Backend] ADMIN_EMAILS: ${parseAdminEmails(config.adminEmails).size}개`);

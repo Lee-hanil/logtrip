@@ -14,7 +14,7 @@ const ERROR_TEXT: Record<string, string> = {
   cancelled: "로그인을 취소했어요. 아래 버튼을 다시 눌러 주세요.",
   expired: "로그인 시간이 지났어요. 처음부터 다시 눌러 주세요.",
   failed: "로그인을 마치지 못했어요. 잠시 후 다시 시도해 주세요.",
-  unavailable: "지금은 로그인을 쓸 수 없어요. 백엔드의 DATABASE_URL과 WALLET_MASTER_KEY 설정을 확인해 주세요.",
+  unavailable: "지금은 로그인할 수 없어요. 잠시 후 다시 시도해 주세요.",
 };
 
 async function fetchProviders(): Promise<Provider[]> {
@@ -94,7 +94,7 @@ function LoginContent() {
       <div className="space-y-2">
         <h1 className="text-2xl font-extrabold text-ink leading-tight">로그인하고 도장 모으기</h1>
         <p className="text-sm text-muted leading-relaxed">
-          쓰던 계정으로 바로 시작해요. 지갑이나 가스비는 몰라도 돼요.
+          쓰던 계정으로 바로 시작해요. 따로 가입하지 않아도 돼요.
         </p>
       </div>
 
@@ -110,11 +110,11 @@ function LoginContent() {
       </div>
 
       {providersQuery.isError && (
-        <p className="text-sm text-danger">서버에 연결하지 못했어요. 백엔드가 켜져 있는지 확인하고 새로고침해 주세요.</p>
+        <p className="text-sm text-danger">서버에 연결하지 못했어요. 잠시 후 새로고침해 주세요.</p>
       )}
       {providersQuery.isSuccess && providers.length < 2 && (
         <p className="text-xs text-muted leading-relaxed">
-          흐린 버튼은 아직 서버에 설정되지 않은 로그인 방법이에요.
+          흐린 버튼은 지금 쓸 수 없는 로그인 방법이에요.
         </p>
       )}
 

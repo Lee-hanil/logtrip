@@ -13,7 +13,7 @@ function stickerTilt(placeId: number): number {
 
 /**
  * 여권의 장소 스티커 한 장: 흰 테두리 + 약한 기울기. 가장 최근 사진(없으면 지역 연한 색)과 도장을 겹치고,
- * 두 번 이상 방문했으면 레몬 "×N" 배지를 붙입니다.
+ * 두 번 이상 방문했으면 레몬 "×N" 배지를 붙입니다. 지금은 지도에 없는(숨긴) 장소면 이름 아래 작게 표시합니다.
  */
 export function StampSticker({ place, region, onOpen }: { place: PassportPlace; region: string; onOpen: () => void }) {
   const color = getRegionColor(region);
@@ -54,6 +54,7 @@ export function StampSticker({ place, region, onOpen }: { place: PassportPlace; 
         )}
       </span>
       <span className="max-w-[104px] text-xs font-semibold text-ink leading-tight line-clamp-2">{place.name}</span>
+      {place.hidden && <span className="max-w-[104px] -mt-1 text-[10px] text-muted leading-tight">지금은 지도에 없는 장소</span>}
     </button>
   );
 }

@@ -160,7 +160,7 @@ export default function MerchantApplyPage() {
   if (status === "error" || merchantQuery.isError) {
     return (
       <PageContainer>
-        <p className="text-sm text-ink">서버에 연결하지 못했어요. 백엔드가 켜져 있는지 확인하고 새로고침해 주세요.</p>
+        <p className="text-sm text-ink">서버에 연결하지 못했어요. 잠시 후 새로고침해 주세요.</p>
       </PageContainer>
     );
   }

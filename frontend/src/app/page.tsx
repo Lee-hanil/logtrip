@@ -13,6 +13,7 @@ import { usePlaceCounts } from "@/hooks/usePlaceCounts";
 import { usePlaces } from "@/hooks/usePlaces";
 import { usePassport } from "@/hooks/usePassport";
 import { useSession } from "@/hooks/useSession";
+import { WelcomeSheet } from "@/components/map/WelcomeSheet";
 import { useRegions } from "@/hooks/useRegions";
 import { calculateDistanceMeters } from "@/utils/haversine";
 import { LABEL_MAX_LEVEL, labelPriority, pickVisibleLabels } from "@/utils/mapLabels";
@@ -864,6 +865,9 @@ function MapPage() {
           className="absolute inset-0 z-40 bg-bg/95 p-6"
         />
       )}
+
+      {/* 로그인 전 첫 방문 안내 (한 번만) */}
+      <WelcomeSheet />
     </div>
   );
 }

@@ -1,0 +1,26 @@
+{
+  "description": "배지 규칙. 기준 곳 수 = ceil(보이는 관광지 수 × ratio)를 [min, max]로 맞추고 보이는 관광지 수를 넘지 않게. topGrade는 그 기준 중 S·A 등급(data/place-grades.json)이 share 이상 (그 지역 보이는 S·A 수를 넘지 않게). 축제와 숨긴 장소는 세지 않음. 받은 배지는 규칙이 바뀌어도 유지. 규칙을 바꾸면 ruleVersion을 올리고 npm run badges:backfill",
+  "ruleVersion": 1,
+  "region": {
+    "tiers": [
+      { "tier": "starter", "label": "첫발", "ratio": 0.05, "min": 3, "max": 5 },
+      { "tier": "explorer", "label": "탐험가", "ratio": 0.2, "min": 8, "max": 20 },
+      {
+        "tier": "master",
+        "label": "마스터",
+        "ratio": 0.4,
+        "min": 15,
+        "max": 40,
+        "topGrade": { "grades": ["S", "A"], "share": "1/3" }
+      }
+    ]
+  },
+  "sigungu": { "label": "{name} 마스터", "minPlaces": 5, "ratio": 0.6, "min": 3, "max": 8 },
+  "nationwide": {
+    "label": "전국 일주",
+    "anyOf": [
+      { "tier": "master", "count": 2 },
+      { "tier": "explorer", "count": 5 }
+    ]
+  }
+}

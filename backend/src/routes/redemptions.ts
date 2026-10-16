@@ -29,7 +29,7 @@ export function createRedemptionRouter({
   const router = Router();
   const requireDb = (_req: Request, res: Response, next: NextFunction) => {
     if (!db) {
-      res.status(503).json({ error: "DB가 연결되지 않았어요. 백엔드 .env에 DATABASE_URL을 넣고 다시 시작하세요." });
+      res.status(503).json({ error: "지금은 서비스를 쓸 수 없어요. 잠시 후 다시 시도해 주세요." });
       return;
     }
     next();
