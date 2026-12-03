@@ -2,6 +2,8 @@
 
 명소에 가서 앱 카메라로 찍으면 도장이 쌓이고, 사진 인증을 통과하면 발자국을 받아 제휴 가게 쿠폰으로 바꾸는 여행 스티커북 웹앱입니다.
 
+개인 프로젝트로 기획, 컨트랙트, 백엔드, 프론트엔드를 혼자 만들었습니다.
+
 ![Next.js](https://img.shields.io/badge/Next.js-14-000000?logo=nextdotjs)
 ![Express](https://img.shields.io/badge/Express-4-000000?logo=express)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
